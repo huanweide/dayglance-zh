@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Home screen widget root layout.
+
+  Structure:
+    FrameLayout (root, tap target)
+    └── LinearLayout (vertical)
+        ├── Header row  (date left, last-updated right)
+        ├── Hairline divider
+        └── ListView  (scrollable agenda — powered by DayGlanceWidgetListService)
+
+  RemoteViews notes:
+  • <View> is not on the RemoteViews allow-list on API 31+; styled <TextView> is used
+    for hairlines instead.
+  • ListView in a widget requires a RemoteViewsService declared in the manifest.
+-->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_background">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:paddingStart="12dp"
+        android:paddingEnd="12dp"
+        android:paddingTop="10dp"
+        android:paddingBottom="8dp">
+
+        <!-- ── Header: date + last-updated timestamp ────────────────────── -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:layout_marginBottom="6dp">
+
+            <TextView
+                android:id="@+id/tv_date"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Today"
+                android:textColor="@color/widget_text_primary"
+                android:textStyle="bold"
+                android:textSize="14sp" />
+
+            <TextView
+                android:id="@+id/tv_updated"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text=""
+                android:textColor="@color/widget_text_secondary"
+                android:textSize="11sp" />
+
+            <ImageView
+                android:id="@+id/btn_refresh"
+                android:layout_width="28dp"
+                android:layout_height="28dp"
+                android:layout_marginStart="6dp"
+                android:src="@drawable/ic_widget_refresh"
+                android:padding="5dp"
+                android:contentDescription="@string/action_refresh" />
+
+        </LinearLayout>
+
+        <!-- Stale banner: shown only when the snapshot describes another day
+             (WidgetFreshness.kt). Warning tint, never the overdue red. -->
+        <TextView
+            android:id="@+id/tv_stale"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="4dp"
+            android:text=""
+            android:textColor="@color/widget_deadline_text"
+            android:textStyle="bold"
+            android:textSize="11sp"
+            android:maxLines="2"
+            android:ellipsize="end"
+            android:visibility="gone" />
+
+        <!-- Hairline divider -->
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:background="@color/widget_divider"
+            android:layout_marginBottom="4dp"
+            android:text="" />
+
+        <!-- ── Agenda list ─────────────────────────────────────────────── -->
+        <ListView
+            android:id="@+id/lv_agenda"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:divider="@null"
+            android:dividerHeight="0dp"
+            android:scrollbars="none"
+            android:clipToPadding="false" />
+
+    </LinearLayout>
+
+</FrameLayout>

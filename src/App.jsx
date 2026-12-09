@@ -1,0 +1,9374 @@
+import React, { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback } from 'react';
+import i18n from 'i18next';
+import { Plus, Clock, X, GripVertical, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Moon, Sun, Upload, Inbox, AlertCircle, Calendar, Check, RefreshCw, Palette, Trash2, BarChart3, SkipForward, Hash, MoreHorizontal, Save, Menu, BrainCircuit, AlertTriangle, FileText, ExternalLink, CheckSquare, HelpCircle, Sparkles, Link, GripHorizontal, Play, Pause, Trophy, Cloud, Settings, Search, Bell, Target, TrendingUp, Zap, CalendarDays, Ban, Volume2, VolumeX, Pencil, TextCursorInput, Eye, Filter, Smartphone, CheckCircle, Pin, PinOff, NotebookPen, MapPin, BookOpen, Flag, FolderOpen, Droplets, Footprints, Dumbbell, Apple, Cigarette, Coffee, Flame, Heart, ListChecks, Minus, Wine, Candy, Pill, Activity, CupSoda, Mic, MicOff, Loader, Key, Server, Wifi, WifiOff, LayoutGrid, RotateCcw } from 'lucide-react';
+import { mergeTaskArrays, mergeSyncData } from './mergeSync.js';
+import { hasNativeCalendar, electronGetCalendars, electronGetEventsByDate, electronRequestCalendarAccess, nativeEventToTask, nativeResultsToTasks, extendCalendarFilter, nativeEventEndString } from './utils/nativeCalendar.js';
+import { isNativeAndroid, isNativeApp, isNativeIOS, nativeShareFile, nativeShowTaskNotification, nativeGetPendingAction, nativeSyncReminders, nativeGetEvents, nativeUpdateEvent, nativeGetCalendars, nativeWriteDailyNote, nativeClearVault, nativeEnterFocusMode, nativeExitFocusMode, nativeIsDndPermissionGranted, nativeRequestDndPermission, nativeGetWidgetPendingAction, triggerHaptic, nativeTouchLauncherHeartbeat } from './native.js';
+import { readDailyNoteFresh, readDailyNoteNative, simpleHash as obsidianSimpleHash, buildNewObsidianTaskMeta, dailyNoteFilename } from './obsidian.js';
+import { appendTaskDirect, writeDailyNoteDirect } from './utils/obsidianDirectWrites.js';
+import { emitBridgeIntent } from './utils/obsidianBridgeStream.js';
+import { installKeyboardInset } from './utils/keyboardInset.js';
+import { isStreamPosture } from './utils/obsidianVaultPosture.js';
+import { loadAIConfig, saveAIConfig, aiComplete, aiCompleteDetailed, aiConfigUsesProvider, aiJSON, parseAiJSON, AiTruncatedError, testConnection, DEFAULT_CONFIG, PROVIDER_MODELS, PROVIDER_LABELS, aiFeatureOn } from './ai.js';
+import { taskSuggestSystemPrompt, taskSuggestUserPrompt, frameNudgeSystemPrompt, frameNudgeUserPrompt, rescheduleSystemPrompt, rescheduleUserPrompt, aiSubtasksSystemPrompt, aiSubtasksUserPrompt, weeklySummarySystemPrompt, weeklySummaryUserPrompt, smartScheduleSystemPrompt, smartScheduleUserPrompt } from './ai-prompts.js';
+import { AI_SUBTASKS_SCHEMA, aiSubtasksFailure, readAiSubtasks } from './utils/aiSubtasks.js';
+import useAppUpdates from './hooks/useAppUpdates.js';
+import { getStorageUsage, formatBytes } from './utils/storage.js';
+import { tombstoneCutoff, pruneCompletedTaskUids } from '@glance-apps/dayglance-vault';
+import { readMinimizedSections, readUse24HourClock, readWeekStartDay, readBucketConfig, readDailyNotes, readMultiUserEnabled, readUsers, readMeUserSyncId, readCalendarFilter, readNativeTimeOverrides, readJoboEnabled } from './utils/storedSlices.js';
+import { isTaskVisibleForUser, isOwnedBy, frameInstancesForDate, shiftDateStr } from '@glance-apps/agenda-core';
+import { continuationsForDate } from './utils/continuations.js';
+import { preserveStickyFields } from './utils/preserveStickyFields.js';
+import { rescueUnsyncedTasks } from './utils/rescueUnsyncedTasks.js';
+import { withProjectMetadata } from '@glance-apps/obsidian-format';
+import { projectRefFor } from './utils/obsidianProjectNotes.js';
+import { createPendingProject } from './utils/pendingProject.js';
+import { rememberLastUsedProject } from './utils/lastUsedProject.js';
+import { readRetiredTaskIds, applyTaskRetirements, RETIRED_TASK_IDS_STORAGE_KEY } from './utils/retiredTaskIds.js';
+import { dropTombstonedObsidianTasks, dropTombstonedObsidianNotes } from './utils/obsidianDeletions.js';
+import { containObsidianGhostRows, persistDerivedGhostRetirements } from './utils/obsidianGhostRows.js';
+import { dropResurrectedTasks } from './utils/dropResurrectedTasks.js';
+import { partitionExpiredSingleDayFrames } from './utils/expiredFrames.js';
+import { autoBackupDB, createAutoBackupProvidersForFolder, AUTO_BACKUP_RETENTION, AUTO_BACKUP_INTERVALS } from './utils/autoBackup.js';
+import { normalizeSyncFolder } from './utils/syncFolder.js';
+import { LIVE_BACKUP_FILENAME } from './utils/folderBackup.js';
+import { collectDeviceSettings, applyDeviceSettings } from './utils/deviceSettings.js';
+import { isResetInProgress } from './utils/resetAppData.js';
+import useSnapshotFileSync from './hooks/useSnapshotFileSync.js';
+import { LOCAL_EDIT_KEY } from './sync/snapshotFileSync.js';
+import { createICloudSnapshotTransport } from './sync/icloudSnapshotTransport.js';
+import { directAccessTransport } from './sync/directAccessTransport.js';
+import useDirectAccessStatus from './hooks/useDirectAccessStatus.js';
+import useAppleIntelligenceStatus from './hooks/useAppleIntelligenceStatus.js';
+import { APPLE_PROVIDER } from './appleIntelligence.js';
+import useGeminiNanoStatus from './hooks/useGeminiNanoStatus.js';
+import { NANO_PROVIDER } from './geminiNano.js';
+import { evaluateSnapshotPush } from './utils/widgetSnapshotDedupe.js';
+import { buildLauncherSnapshot, launcherSnapshotFingerprint } from './utils/launcherSnapshot.js';
+import { readInboxFilterPrefs, inboxCountOf } from './utils/inboxFilter.js';
+import { HIDDEN_PROJECTS_KEY, readHiddenProjects, calendarFilterDates } from './utils/calendarFilter.js';
+import useDayReads from './hooks/useDayReads.js';
+import { latestSyncedAt } from './utils/launcherHeartbeat.js';
+import { recordLauncherPromoFirstSeen } from './utils/launcherPromo.js';
+import { readLauncherLedger } from './intents/launcherWrites.js';
+import { runLauncherRefreshCycle } from './intents/launcherRefreshCycle.js';
+import { buildWidgetSnapshot, readCachedSteps } from './utils/widgetSnapshot.js';
+import { loadAlarmPrefs, loadDialLayers } from './utils/dialPrefs.js';
+import { buildProjectedDay, projectionDates, guardSnapshotSize } from './utils/widgetDayProjection.js';
+import { computeRecurringExpansionRange } from './utils/recurringExpansionRange.js';
+import { parseRecurringId } from './utils/recurringId.js';
+import { expandRecurringTasks } from './utils/expandRecurringTasks.js';
+import { instanceEditChanges, applyRecurringInstanceEdit } from './utils/recurringInstanceEdit.js';
+import { buildWidgetMonthWindow } from './utils/widgetMonthWindow.js';
+import { resolveDayLink, decodeBridgeLink } from './utils/dayLink.js';
+import { widgetDayTasks } from './utils/widgetNativeEvents.js';
+import { useWidgetNativeEvents } from './hooks/useWidgetNativeEvents.js';
+import { getStoredWeatherCoords } from './utils/solar.js';
+import useFolderBackup from './hooks/useFolderBackup.js';
+import useStorageProjection from './hooks/useStorageProjection.js';
+import { URL_REGEX, isOnlyUrl, renderFormattedText, hasNotesOrSubtasks, isLinkOnlyTask, getLinkUrl, hasOnlySubtasks, highlightMatch, extractShareTitle } from './utils/textFormatting.jsx';
+import { msUntilMidnightRefresh, rememberViewsForMidnight, readMidnightViews, clearMidnightViews } from './utils/midnightRefresh.js';
+import { adjustPastConflicts } from './utils/dayOccupancy.js';
+import { focusBlockAt, focusModeAvailableAt } from './utils/focusBlock.js';
+import { dateToString, localDateStr, extractTags, extractWikilinks, stripWikilinks, stripWikilinksAndTags, getRecurrenceLabel, formatDate, formatDateRange, formatShortDate, formatDeadlineDate } from './utils/taskUtils.js';
+import { carryCreatedAt } from './utils/createdAt.js';
+import DaySummaryCallouts from './components/DaySummaryCallouts.jsx';
+import { defaultUse24HourClock, defaultWeekStartDay, formatLocalizedDate, localizedList } from './utils/localeFormatting.js';
+import { ENGLISH_DAILY_NOTE_TEMPLATE, buildLocalizedDailyNoteTemplate, buildLocalizedTaskHeading, localizeDefaultDailyNoteTemplate } from './utils/dailyNoteTemplate.js';
+import { notBucketed, demoteToBucket, normalizeBucketConfig } from './utils/bucketList.js';
+import { buildTodayAgenda, buildAgendaNowMarker } from './utils/todayAgenda.js';
+import { planFrameNudge, resolveFrameNudgeAnswer } from './utils/frameNudge.js';
+import { getOverdueTasks as collectOverdueTasks } from './utils/getOverdueTasks.js';
+import { getStoredDailyNotes, flushDailyNotes, restoreDailyNotesFromBackup } from './utils/dailyNotesStore.js';
+import { readBinAutoEmptyDays, BIN_AUTO_EMPTY_KEY } from './utils/recycleBinRetention.js';
+import { backupFingerprint, readLastRemoteBackup, writeLastRemoteBackup, canSkipRemoteUpload } from './utils/backupDedupe.js';
+import { recordLoadFailure } from './utils/loadFailures.js';
+import { renameFromMenu, selectTitleWhenReady } from './utils/taskMenuRename.js';
+import { detachDeletedProject, reparentDeletedGoal, clearDeletedMemberRefs } from './utils/deleteCascade.js';
+import useArchiveCascade from './hooks/useArchiveCascade.js';
+import { parseICS, parseDatetime, filterByDateWindow, expandMultiDayEvent } from './utils/icsParser.js';
+import { absorbCalendarDays, readCalendarProjectionCache, writeCalendarProjectionCache } from './utils/calendarProjectionCache.js';
+import { ICS_CALENDARS_KEY, loadIcsCalendars, hasActiveIcsCalendars, stripIcsCalendarCredentials, applyRemoteIcsCalendars, PRIMARY_CAL_META_KEY, defaultPrimaryCalendarMeta, injectPrimaryStub, splitPrimaryStub } from './utils/icsFeedSync.js';
+import { nextPerUserCalendarEntry } from './utils/perUserCalendarEntry.js';
+import { TASK_COLORS, TAILWIND_TO_HEX, getProjectColor } from './utils/colorUtils.js';
+import { buildWidgetDueOn } from './utils/widgetGoalsProjects.js';
+import { resolveGoalsLink } from './utils/goalsLink.js';
+import { goalRevealFilters } from './utils/goalFilters.js';
+import { HABIT_ICONS, HABIT_ICON_NAMES, HABIT_COLORS } from './constants/habits.js';
+import { FRAME_COLORS } from './constants/frames.js';
+import { getOccurrencesInRange, getRecurrencePresets } from './utils/recurrenceEngine.js';
+import { getPartialTag, getFilteredTags, applyTagCompletion, getPartialDate, getPartialTime, getPartialDeadline, getPartialPriority, getPartialDuration, getDateCandidates, parseFlexibleDate, getTimeCandidates, parseFlexibleTime, completeShortcutText, cleanTitle, removeFromTitle } from './utils/suggestionParser.js';
+import ClockTimePicker from './components/ClockTimePicker.jsx';
+import { HabitRing, MiniHabitRing } from './components/HabitRing.jsx';
+import FrameEditor from './components/FrameEditor.jsx';
+import QuickAddFrameForm from './components/QuickAddFrameForm.jsx';
+import { clearTimelineSelection } from './hooks/useTimelineSelection.js';
+import { rangeOverlapsFrame } from './utils/timelineRange.js';
+import SmartSchedulePanel from './components/SmartSchedulePanel.jsx';
+import SuggestionAutocomplete from './components/SuggestionAutocomplete.jsx';
+import GettingStartedChecklist from './components/GettingStartedChecklist.jsx';
+import NotesSubtasksPanel from './components/NotesSubtasksPanel.jsx';
+import DailyNotesModal from './components/DailyNotesModal.jsx';
+import CloudSyncSettingsForm from './components/CloudSyncSettingsForm.jsx';
+import SyncPassphraseModal from './components/SyncPassphraseModal.jsx';
+import AutoBackupSettingsForm from './components/AutoBackupSettingsForm.jsx';
+import SettingsModal from './components/SettingsModal.jsx';
+import HelpLinks from './components/HelpLinks.jsx';
+import VoiceInputModal from './components/VoiceInputModal.jsx';
+import BrainDumpModal from './components/brainDump/BrainDumpModal.jsx';
+import useBrainDump from './hooks/useBrainDump.js';
+import useSharedText from './hooks/useSharedText.js';
+import { ANDROID_SHARE_TITLE_CHARS } from './brainDump/share.js';
+import WeeklyReviewModal from './components/WeeklyReviewModal.jsx';
+import WeeklyReviewReminderCard from './components/WeeklyReviewReminderCard.jsx';
+import IncompleteTasksModal from './components/IncompleteTasksModal.jsx';
+import ICloudFirstRunModal from './components/ICloudFirstRunModal.jsx';
+import RestoreConfirmModal from './components/RestoreConfirmModal.jsx';
+import AutoBackupManagerModal from './components/AutoBackupManagerModal.jsx';
+import ImportCalendarModal from './components/ImportCalendarModal.jsx';
+import StorageBreakdownModal from './components/StorageBreakdownModal.jsx';
+import IntentActivityLogModal from './components/IntentActivityLogModal.jsx';
+import EmptyBinConfirmModal from './components/EmptyBinConfirmModal.jsx';
+import RecurringDeleteModal from './components/RecurringDeleteModal.jsx';
+import RecurringEditModal from './components/RecurringEditModal.jsx';
+import EditRecurrenceModal from './components/EditRecurrenceModal.jsx';
+import ReminderToasts from './components/ReminderToasts.jsx';
+import TaskPeek from './components/TaskPeek.jsx';
+import { FOLLOW_UP_TAG_KEY, PEEK_TASK_EVENT, canFollowUp, completionFollowUpDraft, doneDateOf, normalizeFollowUpTag, peekNavigationTarget, resolveTaskRef, taskLink } from './utils/followUp.js';
+import { buildLinkIndex, canLinkTask, findBacklinks, taskThread } from './utils/taskLinks.js';
+import ObsidianSyncToast from './components/ObsidianSyncToast.jsx';
+import { useSettingsLink } from './components/settings/settingsLink.js';
+import MobileNewTaskModal from './components/MobileNewTaskModal.jsx';
+import ProjectPlanner from './components/projects/ProjectPlanner.jsx';
+import DesktopNewTaskModal from './components/DesktopNewTaskModal.jsx';
+import useWindowColumns from './hooks/useWindowColumns.js';
+import { desktopViewState } from './utils/desktopColumns.js';
+import useSidePanelCollapse from './hooks/useSidePanelCollapse.js';
+import useDeviceType from './hooks/useDeviceType.js';
+import useTouchDragBridge, { touchDragBridgeEnabled } from './hooks/useTouchDragBridge.js';
+import useIsLandscape from './hooks/useIsLandscape.js';
+import useMobileTabBack from './hooks/useMobileTabBack.js';
+import useAudio from './hooks/useAudio.js';
+import useUndo from './hooks/useUndo.js';
+import UndoToast from './components/UndoToast.jsx';
+import RecycleBinSheet from './components/RecycleBinSheet.jsx';
+import useJoboUndo from './hooks/useJoboUndo.js';
+import { buildPastDaySlices, buildPastDayIndex, pastDayDisplay, doSessionsByTask } from './jobo/pastDay.js';
+import { makeTaskDraft } from './jobo/carryForward.js';
+import { prepareDoLink } from './jobo/viewActions.js';
+import useTodayEnded from './hooks/useTodayEnded.js';
+import { EVENT_NOTES_KEY, applyEventNotes, readEventNotes, withEventNote } from './utils/eventNotes.js';
+import { ZOOM_STORAGE_KEY, readZooms, withZoom } from './utils/timelineZoom.js';
+import { readCardSize, writeCardSize } from './utils/cardSize.js';
+import useWeather from './hooks/useWeather.js';
+import useTagFilter from './hooks/useTagFilter.js';
+import useTagManager from './hooks/useTagManager.js';
+import TagManagerModal from './components/TagManagerModal.jsx';
+import useOnboarding from './hooks/useOnboarding.js';
+import useDailyContent from './hooks/useDailyContent.js';
+import useHabits from './hooks/useHabits.js';
+import useRoutines, { sanitizeMergedRoutineCompletions, startOfTodayIso } from './hooks/useRoutines.js';
+import useGoalsProjects from './hooks/useGoalsProjects.js';
+import useJoboLedger from './hooks/useJoboLedger.js';
+import useFocusDo from './hooks/useFocusDo.js';
+import useFocusOrchestration from './hooks/useFocusOrchestration.js';
+import useFocusMode from './hooks/useFocusMode.js';
+import useTrmnlSync from './hooks/useTrmnlSync.js';
+import useObsidian from './hooks/useObsidian.js';
+import useObsidianSync from './hooks/useObsidianSync.js';
+import useTodoistSync from './hooks/useTodoistSync.js';
+import useCompletionLog from './hooks/useCompletionLog.js';
+import useJoboDetector from './hooks/useJoboDetector.js';
+import useDailyBriefings from './hooks/useDailyBriefings.js';
+import useVoiceInput from './hooks/useVoiceInput.js';
+import useCloudSync from './hooks/useCloudSync.js';
+import { useFileSyncEngine, useVaultSyncEngine, vaultEngineData } from './hooks/useSyncEngines.js';
+import { resolveSyncTarget } from './sync/syncTarget.js';
+import { syncPassphrasePromptWanted, fileTierConfigAfterUnlock } from './sync/fileTierKeyPrompt.js';
+import useCloudSyncAfterEdit from './hooks/useCloudSyncAfterEdit.js';
+import { createDbEngine, resetVaultSyncCursor } from './sync/dbEngine.js';
+import useRosterVaultSync from './hooks/useRosterVaultSync.js';
+import { carryEnergy, deriveBlockEnergy } from './utils/energyAxis.js';
+import { isVaultEnabled } from './sync/vaultConfig.js';
+import { readThemePref, systemPrefersDark, resolveDarkMode, restoredThemePref, THEME_PREF_KEY } from './utils/themePref.js';
+import { keepImportedTask } from './sync/payloadExclusions.js';
+import { canEnableMultiUser } from './utils/multiUserGate.js';
+import { encryptData, hasEncryptionReady } from './utils/crypto.js';
+import useCalendarSync, { useCalendarSyncActions } from './hooks/useCalendarSync.js';
+import useCalendarFileImport from './hooks/useCalendarFileImport.js';
+import useBackup from './hooks/useBackup.js';
+import useGTDFrames from './hooks/useGTDFrames.js';
+import useFrameSetActions from './hooks/useFrameSetActions.js';
+import { getGlanceHGInstances, isHGSessionReachable } from './hooks/useHyperGlance.js';
+import { useIntentPoller, INTENT_CONFIG_KEY } from './intents/useIntentPoller.js';
+import { useDbIntentPoller, drainDbIntents } from './intents/dbIntentsTransport.js';
+import { ensureVaultIntentsKeyReady } from './intents/vaultIntentsSetup.js';
+import { getDbIntentsConnection, isDbIntentsEnabled } from './intents/dbIntentsConfig.js';
+import { useVaultEventStream } from './hooks/useVaultEventStream.js';
+import useBridgeTaskCreates from './hooks/useBridgeTaskCreates.js';
+import { useNotifyEmitter } from './intents/useNotifyEmitter.js';
+import { useGoalNotifyEmitter } from './intents/useGoalNotifyEmitter.js';
+import { useOutboxFlush } from './intents/useOutboxFlush.js';
+import { useDirectAccessIntents } from './intents/useDirectAccessIntents.js';
+import useConflictCopySweep from './hooks/useConflictCopySweep.js';
+import { launcherWritesInFlight, useAndroidIntentBridge } from './intents/useAndroidIntentBridge.js';
+import { useUrlActionHandler } from './intents/useUrlActionHandler.js';
+import { syncSharedUsers, syncSharedUsersViaDirectAccess } from './intents/sharedUsers.js';
+import useVoiceAI from './hooks/useVoiceAI.js';
+import useNavigation from './hooks/useNavigation.js';
+import useStats from './hooks/useStats.js';
+import useComputedViews from './hooks/useComputedViews.js';
+import useTaskDerived from './hooks/useTaskDerived.js';
+import useDeadlinePriority from './hooks/useDeadlinePriority.js';
+import useDayWindows from './hooks/useDayWindows.js';
+import useConflictDetection from './hooks/useConflictDetection.js';
+import useNewTaskInput from './hooks/useNewTaskInput.js';
+import useTaskFormHelpers from './hooks/useTaskFormHelpers.js';
+import useTaskActions from './hooks/useTaskActions.js';
+import useElectronBridge from './hooks/useElectronBridge.js';
+import useMcpBridge from './hooks/useMcpBridge.js';
+import { buildMcpReadState } from '@glance-apps/dayglance-mcp/model';
+import useRecycleBin from './hooks/useRecycleBin.js';
+import useReminderEngine from './hooks/useReminderEngine.js';
+import useReminders from './hooks/useReminders.js';
+import useMobileEdit from './hooks/useMobileEdit.js';
+import useDragDrop from './hooks/useDragDrop.js';
+import useDataPersistence from './hooks/useDataPersistence.js';
+import useLocalStoragePersist from './hooks/useLocalStoragePersist.js';
+import useAppInit from './hooks/useAppInit.js';
+import useSaveOnChange from './hooks/useSaveOnChange.js';
+import useSyncEngineData from './hooks/useSyncEngineData.js';
+import { useNotifyTrayOnChange } from './utils/trayNotify.js';
+import useTimelineScroll from './hooks/useTimelineScroll.js';
+import RefocusTimelineToast from './components/RefocusTimelineToast.jsx';
+import useModalClose from './hooks/useModalClose.js';
+import useFullscreenEscape from './hooks/useFullscreenEscape.js';
+import useSidePanelOverlayEscape from './hooks/useSidePanelOverlayEscape.js';
+import useMobileInteractions from './hooks/useMobileInteractions.js';
+import useKeyboardShortcuts from './hooks/useKeyboardShortcuts.js';
+import { DayPlannerContext } from './context/DayPlannerContext.jsx';
+import { SyncContext } from './context/SyncContext.jsx';
+import { FeaturesContext } from './context/FeaturesContext.jsx';
+import FrameNudgeCard from './components/FrameNudgeCard.jsx';
+import DeadlinePickerPopover from './components/DeadlinePickerPopover.jsx';
+import DatePicker from './components/DatePicker.jsx';
+import DesktopLayout from './components/DesktopLayout.jsx';
+import GlanceSidebar from './components/GlanceSidebar.jsx';
+import TrayApp from './components/TrayApp.jsx';
+import MobileLayout from './components/MobileLayout.jsx';
+import { DESKTOP_VIEW_MODES, MOBILE_VIEW_MODES, VIEW_SCOPES, resolveStoredView, normalizeHiddenViews, enabledViews, homeView, gateExperimentalViews } from './constants/views.js';
+import ShortcutHelpModal from './components/ShortcutHelpModal.jsx';
+import FocusModeModal from './components/FocusModeModal.jsx';
+import HyperGlanceModeModal from './components/HyperGlanceModeModal.jsx';
+import DayDialModal from './components/DayDialModal.jsx';
+import useAmbientScreensaver from './hooks/useAmbientScreensaver.js';
+import HGAdjustModal from './components/HGAdjustModal.jsx';
+import RoutinesDashboardModal from './components/RoutinesDashboardModal.jsx';
+import FrameAdjustModal from './components/FrameAdjustModal.jsx';
+import { ProjectForm, FormOverlay } from './components/goals/GoalDashboard.jsx';
+import FrameScheduleModal from './components/FrameScheduleModal.jsx';
+import FramesModal from './components/FramesModal.jsx';
+import MobileWelcomeModal from './components/MobileWelcomeModal.jsx';
+import DesktopWelcomeModal from './components/DesktopWelcomeModal.jsx';
+import SpotlightModal from './components/SpotlightModal.jsx';
+import { buildSpotlightResults } from './utils/spotlightSearch.js';
+import BucketListModal from './components/BucketListModal.jsx';
+import HabitModal from './components/HabitModal.jsx';
+import SubscriptionWall from './components/SubscriptionWall.jsx';
+import ReviewerBanner from './components/ReviewerBanner.jsx';
+import StorageBanner from './components/StorageBanner.jsx';
+import { useSubscription } from './hooks/useSubscription.js';
+import { useTranslation } from 'react-i18next';
+import { formatDuration } from './utils/formatDuration.js';
+import { syncErrorText } from './sync/syncErrors.js';
+import { REMOTE_UNREADABLE_CODE } from './sync/unreadableRemote.js';
+import useUnreadableRemoteToast from './hooks/useUnreadableRemoteToast.js';
+import { isTrayMode } from './utils/trayMode.js';
+import { shouldFetchNativeEvents } from './utils/trayFetchGate.js';
+import { nativeFetchWindowFor, windowDates, NATIVE_FETCH_RADIUS_DAYS } from './utils/nativeFetchWindow.js';
+import { weekViewDatesFor } from './utils/weekViewDates.js';
+import { dayViewColumnsFor, dayViewSkippedBlocksFor, normalizeSkipBlock } from './utils/dayViewColumns.js';
+import { schedRollingWindow } from './utils/schedAgenda.js';
+import useTrayPopupVisible from './hooks/useTrayPopupVisible.js';
+import { writeItem } from './utils/storageWrites.js';
+import { CARD_SUBTASKS_KEY, readShowCardSubtasks } from './utils/cardSubtasks.js';
+import { occurrenceSubtasks } from './utils/recurringSubtasks.js';
+import { readDefaultTaskDuration } from './utils/defaultTaskDuration.js';
+import { markMilestone } from './utils/perfTrace.js';
+
+
+
+// Cloud sync provider abstraction
+// Routes a WebDAV HTTP request through the native Android HTTP bridge when
+// running inside the app (no CORS, no proxy server needed), or through the
+
+
+// HabitRing — SVG circular progress ring component
+// autoSynced: true when the count comes from Health Connect — disables tap interactions
+
+// 12/24hr-aware time picker used inside FrameEditor
+const TimePicker = ({ value, onChange, use24HourClock, borderClass, darkMode }) => {
+  const cls = `px-2 py-2 rounded-lg border ${borderClass} ${darkMode ? 'bg-gray-800 text-white' : 'bg-white text-stone-900'} text-sm`;
+  if (use24HourClock) {
+    return <input type="time" value={value} onChange={e => onChange(e.target.value)} className={`w-full ${cls}`} />;
+  }
+  const [h, m] = value ? value.split(':').map(Number) : [9, 0];
+  const ampm = h >= 12 ? 'PM' : 'AM';
+  const displayHour = h === 0 ? 12 : h > 12 ? h - 12 : h;
+  const set = (newH, newM) => onChange(`${String(newH).padStart(2, '0')}:${String(newM).padStart(2, '0')}`);
+  return (
+    <div className="flex gap-1">
+      <select value={displayHour} onChange={e => {
+        const hr = Number(e.target.value);
+        set(ampm === 'PM' ? (hr === 12 ? 12 : hr + 12) : (hr === 12 ? 0 : hr), m);
+      }} className={cls}>
+        {[12,1,2,3,4,5,6,7,8,9,10,11].map(n => <option key={n} value={n}>{n}</option>)}
+      </select>
+      <select value={m} onChange={e => set(h, Number(e.target.value))} className={cls}>
+        {Array.from({length:12}, (_,i) => i*5).map(min => <option key={min} value={min}>{String(min).padStart(2,'0')}</option>)}
+      </select>
+      <select value={ampm} onChange={e => {
+        const a = e.target.value;
+        set(a === 'AM' && h >= 12 ? h - 12 : a === 'PM' && h < 12 ? h + 12 : h, m);
+      }} className={cls}>
+        <option>AM</option>
+        <option>PM</option>
+      </select>
+    </div>
+  );
+};
+
+// Frame Editor component for creating/editing GTD Frames
+
+// Quick Add Frame form — compact modal for creating single-day frames from timeline right-click
+
+// Smart Schedule panel — shows AI scheduling UI
+// FrameNudgeCard extracted to src/components/FrameNudgeCard.jsx
+
+
+// How far back/forward the spotlight search fetches native (device) calendar events.
+// The timeline only loads a ±2-day window, so a broader range is fetched on demand
+// when the search opens so device-calendar events elsewhere are still searchable.
+const SPOTLIGHT_NATIVE_PAST_DAYS = 90;
+const SPOTLIGHT_NATIVE_FUTURE_DAYS = 365;
+
+// A shared empty list, so a card with no Do keeps the same props each render.
+const NO_DO_SESSIONS = Object.freeze([]);
+
+const DayPlanner = () => {
+  const { t } = useTranslation();
+  const { isPro, isLoading: subLoading, isAndroidApp, isIOSApp, isElectronApp, productId: subProductId, subscribe, restore, prices: subPrices, trialEligible, trialDays, billingEvent, clearBillingEvent, billingErrorMessage, consumeTestPurchase, canConsumeTestPurchase, isReviewerUnlocked, setReviewerUnlocked } = useSubscription();
+  useEffect(() => { if (isReviewerUnlocked) console.info('[dayGLANCE] Reviewer unlock active'); }, [isReviewerUnlocked]);
+  // Leave reviewer mode: clear the stored unlock and reload so the billing engine
+  // re-reads a now-absent key (there is no revoke method on the engine), which
+  // brings back the paywall — and therefore the in-app purchases — immediately.
+  const exitReviewerMode = () => {
+    try { localStorage.removeItem('day-planner-reviewer-unlock'); } catch { /* storage unavailable */ }
+    location.reload();
+  };
+  const windowCols = useWindowColumns();
+  const { isPhone, isMobile, isTablet, touchPrimary } = useDeviceType();
+  // A touch screen laid out as a desktop drags by long press (#2450 gave it DAY).
+  useTouchDragBridge(touchDragBridgeEnabled({ touchPrimary, isMobile, isTablet }));
+  const isLandscape = useIsLandscape();
+
+  // Ref for the mobile bottom tab bar. With windowSoftInputMode="adjustNothing" the
+  // layout viewport never resizes, so we track keyboard height via window.visualViewport
+  // and apply a translateY directly to the DOM node (no React state → no re-render).
+  const tabBarRef = useRef(null);
+  // When a keyboard-triggering modal (e.g. daily notes) closes, we reset the tab-bar
+  // immediately and suppress visualViewport updates for ~400ms so the tab-bar doesn't
+  // flutter back up while the keyboard's dismiss animation is still in progress.
+  const suppressTabBarRef = useRef(false);
+  // Declared here (before the useEffect below that depends on it) to avoid a TDZ
+  // ReferenceError. The logical home for daily-notes state is further down but hooks
+  // must be called in the same order on every render and cannot be forward-referenced.
+  const [dailyNotesModalDate, setDailyNotesModalDate] = useState(null); // date string when modal is open
+  useEffect(() => {
+    // On native Android the FrameLayout padding in MainActivity already consumes
+    // the navigation-bar inset, so the WebView viewport ends exactly above the
+    // nav bar. Any delta between window.innerHeight and visualViewport.height is
+    // an artefact of the edge-to-edge layout (not a real keyboard), and applying
+    // a translateY here creates a persistent gap below the content on every tab.
+    // The tab bar is fixed bottom-0 and is already in the right place — skip the
+    // listener entirely on native apps (Android edge-to-edge / iOS WKWebView both
+    // produce unreliable visualViewport resize signals for the keyboard).
+    if (!isMobile || !window.visualViewport || isNativeApp()) return;
+    let timer = null;
+    const updateTabBar = () => {
+      if (!tabBarRef.current || suppressTabBarRef.current) return;
+      const kh = Math.max(0, window.innerHeight - window.visualViewport.height - window.visualViewport.offsetTop);
+      tabBarRef.current.style.transform = kh > 0 ? `translateY(-${kh}px)` : '';
+    };
+    // Debounce by 50 ms so transient viewport spikes on app open don't cause a flash.
+    const scheduleUpdate = () => { clearTimeout(timer); timer = setTimeout(updateTabBar, 50); };
+    window.visualViewport.addEventListener('resize', scheduleUpdate);
+    window.visualViewport.addEventListener('scroll', scheduleUpdate);
+    return () => {
+      clearTimeout(timer);
+      window.visualViewport.removeEventListener('resize', scheduleUpdate);
+      window.visualViewport.removeEventListener('scroll', scheduleUpdate);
+    };
+  }, [isMobile]);
+  // The soft keyboard's height as --dg-keyboard-inset, so sheets and the Goals
+  // tab keep the field being typed in above it (utils/keyboardInset.js).
+  useEffect(() => (isMobile ? installKeyboardInset() : undefined), [isMobile]);
+  // When the daily-notes modal closes, snap the tab-bar to the bottom immediately
+  // instead of waiting for the keyboard dismiss animation to complete.
+  useEffect(() => {
+    if (!dailyNotesModalDate && tabBarRef.current) {
+      suppressTabBarRef.current = true;
+      tabBarRef.current.style.transform = '';
+      const t = setTimeout(() => { suppressTabBarRef.current = false; }, 400);
+      return () => clearTimeout(t);
+    }
+  }, [dailyNotesModalDate]);
+  const [tabletActiveTab, setTabletActiveTabState] = useState('glance'); // 'glance' | 'inbox' — for landscape tabbed panel
+  // The desktop side panel can be hidden (#2407). Picking one of its tabs, by
+  // a shortcut, a jump to the Inbox or anything else, is asking to see it, so
+  // every path that sets the tab opens the panel first.
+  const { sidePanelCollapsible, sidePanelCollapsed, toggleSidePanel, expandSidePanel, collapseSidePanel } =
+    useSidePanelCollapse({ enabled: !isMobile && !isTablet });
+  const setTabletActiveTab = useCallback((tab) => {
+    expandSidePanel();
+    setTabletActiveTabState(tab);
+  }, [expandSidePanel]);
+  // Views turned off on this device (settings, "Views on this device"). Per
+  // device by nature, like the default-view keys beside it: a hidden view
+  // leaves the switchers, the shortcuts and the default pickers here only.
+  // One list per switcher (desktop cycler, phone toggle), so a tablet can
+  // differ by orientation. At least one view stays on in each; wherever a
+  // view has to be landed on, it is the first still on for the width
+  // (constants/views.js homeView).
+  // JOBO (plan versus actual, #1673) is landing in slices behind this flag.
+  // Off by default, and off means the view does not exist on this device: it
+  // is folded into the hidden-views list below, so nothing that consumes that
+  // list needs to know the flag exists. Per device, like the hidden views, and
+  // deliberately not part of a backup: an experiment is opted into where it is
+  // being tried, not carried to every device by a restore.
+  const [joboEnabled, setJoboEnabled] = useState(readJoboEnabled);
+  useEffect(() => { writeItem('day-planner-jobo-enabled', JSON.stringify(joboEnabled)); }, [joboEnabled]);
+  // Aspire (life planning: wish list, five-year vision, mottos) — placeholder
+  // behind the same Experimental switch pattern; the FAB lives in the Goals &
+  // Projects space.
+  const [aspireEnabled, setAspireEnabled] = useState(() => {
+    const saved = localStorage.getItem('day-planner-aspire-enabled');
+    return saved !== null ? JSON.parse(saved) === true : false;
+  });
+  useEffect(() => { writeItem('day-planner-aspire-enabled', JSON.stringify(aspireEnabled)); }, [aspireEnabled]);
+  const [storedHiddenViews, setHiddenViews] = useState(() => {
+    const saved = localStorage.getItem('day-planner-hidden-views');
+    try { return normalizeHiddenViews(saved ? JSON.parse(saved) : null); } catch { return normalizeHiddenViews(null); }
+  });
+  // What the app treats as hidden: the user's choices plus every experimental
+  // view whose flag is off. The stored list is only ever the user's choices.
+  const hiddenViews = gateExperimentalViews(storedHiddenViews, { joboEnabled });
+  const [viewMode, setViewMode] = useState(() => {
+    const allowed = enabledViews(DESKTOP_VIEW_MODES, hiddenViews.desktop);
+    // URL ?view= param takes priority over defaultView on cold load.
+    const urlView = new URLSearchParams(window.location.search).get('view');
+    if (urlView && allowed.includes(urlView)) return urlView;
+    // The nightly reload keeps the view that was on screen (midnightRefresh.js).
+    const handed = readMidnightViews()?.desktop;
+    if (handed && allowed.includes(handed)) return handed;
+    const def = localStorage.getItem('day-planner-default-view');
+    // A value this build does not know (written by another build, or by hand),
+    // or a view since turned off here, falls back to the first view still on.
+    const home = homeView(DESKTOP_VIEW_MODES, hiddenViews.desktop);
+    try { return resolveStoredView(def ? JSON.parse(def) : null, allowed, home); } catch { return home; }
+  });
+  // The calendar's layout and the views on offer, from the window, the side
+  // panel and the chosen view (utils/desktopColumns.js desktopViewState):
+  // hiding the panel gives a laptop the wide layout; with the panel open there,
+  // DAY and WEEK float it over the calendar and the rest dock it, and every
+  // view stays on offer either way. The header spans the window whatever the
+  // panel does, so it keeps the window's own count (headerDays), as before.
+  const {
+    visibleDays, sidePanelMode, canShowViewCycler, allDesktopViews, schedOnlyCycler, effectiveViewMode,
+  } = desktopViewState({
+    windowCols, panelCollapsed: sidePanelCollapsed, viewMode, hiddenDesktopViews: hiddenViews.desktop,
+    isTablet, isMobile, isLandscape,
+  });
+  const headerDays = windowCols.open;
+  // Floating over the calendar, the panel closes on Escape like any overlay.
+  useSidePanelOverlayEscape({ active: sidePanelMode === 'overlay', close: collapseSidePanel });
+  const [defaultView, setDefaultView] = useState(() => {
+    const saved = localStorage.getItem('day-planner-default-view');
+    const home = homeView(DESKTOP_VIEW_MODES, hiddenViews.desktop);
+    try { return resolveStoredView(saved ? JSON.parse(saved) : null, enabledViews(DESKTOP_VIEW_MODES, hiddenViews.desktop), home); } catch { return home; }
+  });
+  const [dayViewMode, setDayViewMode] = useState(() => {
+    const saved = localStorage.getItem('day-planner-day-view-mode');
+    return saved ? JSON.parse(saved) : 'calendar-day';
+  });
+  // Today's date while DAY's arrows have paged from rolling-24 back to today's
+  // calendar day; session-only. See utils/dayViewColumns.js.
+  const [rollingDayPausedOn, setRollingDayPausedOn] = useState(null);
+  // DAY's all-day section condensed to WEEK-style counts. Device-local, kept
+  // across reloads, not synced.
+  const [dayAllDayCollapsed, setDayAllDayCollapsed] = useState(() => {
+    try { return JSON.parse(localStorage.getItem('day-planner-day-all-day-collapsed')) === true; } catch { return false; }
+  });
+  useEffect(() => { writeItem('day-planner-day-all-day-collapsed', JSON.stringify(dayAllDayCollapsed)); }, [dayAllDayCollapsed]);
+  // The 8-hour block DAY skips (0, 8 or 16; null: none), and whether the
+  // header's chip has it showing for now (session-only, like WEEK's "show all
+  // hours"). See utils/dayViewColumns.js (#2469).
+  const [dayViewSkipBlock, setDayViewSkipBlock] = useState(() => {
+    try { return normalizeSkipBlock(JSON.parse(localStorage.getItem('day-planner-day-view-skip-block'))); } catch { return null; }
+  });
+  useEffect(() => { writeItem('day-planner-day-view-skip-block', JSON.stringify(dayViewSkipBlock)); }, [dayViewSkipBlock]);
+  const [showSkippedDayBlock, setShowSkippedDayBlock] = useState(false);
+  // A new setting starts skipped: showing the old block is not a choice about the new one.
+  useEffect(() => { setShowSkippedDayBlock(false); }, [dayViewSkipBlock]);
+  const dayViewEffectiveSkip = showSkippedDayBlock ? null : dayViewSkipBlock;
+  // Mobile view DEFAULT (what the app opens in) vs the LIVE mode (what the
+  // header toggle switches during a session). Previously one persisted value
+  // played both roles, so using SCHED for a while silently became the new
+  // default. The live mode is now session-only; only the settings pickers
+  // write the default. Legacy fallback: the old live-mode key seeds the
+  // default once for existing installs.
+  const [mobileDefaultView, _setMobileDefaultView] = useState(() => {
+    const saved = localStorage.getItem('day-planner-mobile-default-view')
+      || localStorage.getItem('day-planner-mobile-view-mode');
+    const home = homeView(MOBILE_VIEW_MODES, hiddenViews.mobile);
+    try { return resolveStoredView(saved ? JSON.parse(saved) : null, enabledViews(MOBILE_VIEW_MODES, hiddenViews.mobile), home); } catch { return home; }
+  });
+  const setMobileDefaultView = (mode) => {
+    _setMobileDefaultView(mode);
+    localStorage.setItem('day-planner-mobile-default-view', JSON.stringify(mode));
+  };
+  const [mobileViewMode, setMobileViewMode] = useState(() => {
+    // The nightly reload keeps the view that was on screen (midnightRefresh.js).
+    const handed = readMidnightViews()?.mobile;
+    return handed && enabledViews(MOBILE_VIEW_MODES, hiddenViews.mobile).includes(handed) ? handed : mobileDefaultView;
+  });
+  // Turning a view off in one switcher on this device ('desktop' is the
+  // cycler, 'mobile' the phone toggle). The last view on in a switcher
+  // cannot be turned off (the switch is disabled too). Whatever was on the
+  // view, or defaulted to it, lands on the first view still on there;
+  // turning it back on restores nothing, the user picks it again.
+  const setViewHidden = (scope, view, hidden) => {
+    const list = storedHiddenViews[scope] || [];
+    const next = normalizeHiddenViews({ ...storedHiddenViews, [scope]: hidden ? [...list, view] : list.filter((v) => v !== view) });
+    if (hidden && enabledViews(VIEW_SCOPES[scope], next[scope]).length === 0) return;
+    setHiddenViews(next);
+    if (!hidden) return;
+    if (scope === 'desktop') {
+      if (viewMode === view) setViewMode(homeView(DESKTOP_VIEW_MODES, next.desktop));
+      if (defaultView === view) setDefaultView(homeView(DESKTOP_VIEW_MODES, next.desktop));
+    } else {
+      if (mobileViewMode === view) setMobileViewMode(homeView(MOBILE_VIEW_MODES, next.mobile));
+      if (mobileDefaultView === view) setMobileDefaultView(homeView(MOBILE_VIEW_MODES, next.mobile));
+    }
+  };
+  // A phone view turned off by its flag while on screen (JOBO, switched off
+  // in Settings) lands on the first view still on, as the desktop's
+  // effectiveViewMode does; the default falls back when next read.
+  const hiddenMobileKey = hiddenViews.mobile.join('|');
+  useEffect(() => {
+    if (hiddenViews.mobile.includes(mobileViewMode)) setMobileViewMode(homeView(MOBILE_VIEW_MODES, hiddenViews.mobile));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hiddenMobileKey, mobileViewMode]);
+  // SCHED agenda rolling-window length (days). Lives here, not in
+  // useSchedAgendaState, because expandedRecurringTasks must expand recurring
+  // occurrences across the agenda's whole window — the hook's consumers all
+  // read through getTasksForDate.
+  const [schedDaysShown, setSchedDaysShown] = useState(14);
+  // LIST view is a portrait-only tablet feature; in landscape the tablet always
+  // uses the two-column timeline (and hides the LIST/GRID toggle). This mirrors
+  // how wider Android tablets behave, where landscape drops out of tablet mode
+  // entirely. (On phones, list view is independent of orientation.)
+  const tabletListView = isTablet && !isLandscape && (mobileViewMode === 'list' || mobileViewMode === 'sched' || mobileViewMode === 'month');
+  // JOBO on a tablet held upright takes the phone's JOBO (slice 8): its own
+  // timeline in the calendar area, and its own opening scroll.
+  const tabletJoboView = isTablet && !isLandscape && mobileViewMode === 'jobo';
+  // MONTH on screen, whichever switcher put it there: the desktop cycler
+  // (effectiveViewMode) or the phone / portrait-tablet toggle (mobileViewMode).
+  // Drives the chrome's month-long stride and month-name date display.
+  const monthViewActive = effectiveViewMode === 'month' || ((isMobile || (isTablet && !isLandscape)) && mobileViewMode === 'month');
+  // 清晰月历内部的月/年总览。只影响顶部翻页步长与标题，不改变全局视图类型。
+  const [plannerCalendarMode, setPlannerCalendarMode] = useState('month');
+  // 从计划卡片跳到日历时，让月历聚焦到该项目（只影响清晰月历内部的筛选）。
+  const [calendarFocusProjectId, setCalendarFocusProjectId] = useState(null);
+  // SCHED on screen, by the same two switchers. Its rolling agenda runs a
+  // fortnight out and grows from there, so the device-calendar fetch has to
+  // follow it — see the fetch window below.
+  const schedViewActive = effectiveViewMode === 'sched' || ((isMobile || (isTablet && !isLandscape)) && mobileViewMode === 'sched');
+  const [glancePage, setGlancePage] = useState(() => {
+    const saved = localStorage.getItem('day-planner-glance-page');
+    return saved !== null ? parseInt(saved, 10) : 0;
+  });
+  // null = off (default 30-min trailing buffer). Otherwise a "HH:MM" string.
+  const [listEndOfDayTime, setListEndOfDayTime] = useState(() => {
+    return localStorage.getItem('day-planner-list-end-of-day') || null;
+  });
+  const [goalsDashboardFocusId, setGoalsDashboardFocusId] = useState(null);
+  // A project to bring into view in the Goals & Projects space (the Project
+  // widget's tap, utils/goalsLink.js). GoalDashboard consumes and clears it.
+  const [goalsDashboardFocusProjectId, setGoalsDashboardFocusProjectId] = useState(null);
+  // A panel request without a focus ('goals' | 'projects'): a dayglance://goal
+  // or project link with tab= and no id (utils/goalsLink.js). GoalDashboard
+  // consumes and clears it.
+  const [goalsDashboardFocusTab, setGoalsDashboardFocusTab] = useState(null);
+  // Project whose PLANNER dashboard is open — rendered at the app top level so
+  // it stacks between the G&P dashboard (z-60) and the task editor (z-80).
+  const [plannerProjectId, setPlannerProjectId] = useState(null);
+  const closePlanner = useCallback(() => setPlannerProjectId(null), []);
+  const [weekViewMode, setWeekViewMode] = useState(() => {
+    const saved = localStorage.getItem('day-planner-week-view-mode');
+    return saved ? JSON.parse(saved) : 'strict';
+  });
+  // Theme (utils/themePref.js, #2075): a preference ('light' | 'dark' |
+  // 'system'), and the resolved boolean every reader uses. 'system' follows
+  // the OS live. A device that already had light or dark keeps it.
+  const [themePref, setThemePref] = useState(readThemePref);
+  const [systemDark, setSystemDark] = useState(systemPrefersDark);
+  useEffect(() => {
+    const mq = window.matchMedia?.('(prefers-color-scheme: dark)');
+    if (!mq) return undefined;
+    const onChange = (e) => setSystemDark(e.matches);
+    mq.addEventListener?.('change', onChange);
+    return () => mq.removeEventListener?.('change', onChange);
+  }, []);
+  const darkMode = resolveDarkMode(themePref, systemDark);
+  // The one-click toggles (header button, the D shortcut) choose an explicit
+  // light or dark, leaving 'system', as in lastGLANCE.
+  const setDarkMode = useCallback((value) => setThemePref((prev) => {
+    const current = resolveDarkMode(prev, systemPrefersDark());
+    return (typeof value === 'function' ? value(current) : value) ? 'dark' : 'light';
+  }), []);
+  useEffect(() => {
+    try { localStorage.setItem(THEME_PREF_KEY, themePref); } catch { /* not remembered */ }
+  }, [themePref]);
+  const [selectedDate, setSelectedDate] = useState(() => {
+    const urlDate = new URLSearchParams(window.location.search).get('date');
+    if (urlDate) {
+      const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(urlDate);
+      if (m) {
+        const parsed = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12, 0, 0, 0);
+        const currentYear = new Date().getFullYear();
+        if (!isNaN(parsed.getTime()) && parsed.getFullYear() >= currentYear - 100 && parsed.getFullYear() <= currentYear + 100) {
+          return parsed;
+        }
+      }
+    }
+    const today = new Date();
+    today.setHours(12, 0, 0, 0);
+    return today;
+  });
+  // Mirror selectedDate into a ref so handlers that are bound ONCE (e.g. the
+  // foreground Share-sheet listener) read the CURRENT date instead of the value
+  // captured when they were bound at mount.
+  const selectedDateRef = useRef(selectedDate);
+  selectedDateRef.current = selectedDate;
+  const [tasks, setTasks] = useState([]);
+  const [unscheduledTasks, setUnscheduledTasks] = useState([]);
+  // Live refs to the current task state, reassigned every render. applyEngineData
+  // runs from an async sync cycle and its closure can predate loadData / the heal
+  // render, so reading `tasks`/`unscheduledTasks` directly there is STALE — the
+  // archived-preservation reads these refs (whose `.current` is always the latest
+  // committed state) so its localStorage writes back-fill from a fresh baseline.
+  const tasksLiveRef = useRef(tasks);
+  tasksLiveRef.current = tasks;
+  const unscheduledLiveRef = useRef(unscheduledTasks);
+  unscheduledLiveRef.current = unscheduledTasks;
+  const [unscheduledOrderTimestamp, setUnscheduledOrderTimestamp] = useState(null);
+  // Call this instead of setUnscheduledTasks when the user explicitly reorders tasks
+  // so the new order is timestamped and wins during cloud sync merges.
+  const reorderUnscheduledTasks = (nextTasks) => {
+    setUnscheduledTasks(nextTasks);
+    setUnscheduledOrderTimestamp(new Date().toISOString());
+  };
+  const [dataLoaded, setDataLoaded] = useState(false); // Track if initial data has been loaded
+  // Responsiveness trace (utils/perfTrace.js): the first commit, and the
+  // first commit with the data on screen.
+  useEffect(() => { markMilestone('first render'); }, []);
+  useEffect(() => { if (dataLoaded) markMilestone('data on screen'); }, [dataLoaded]);
+  const [recycleBin, setRecycleBin] = useState([]);
+  const [recurringTasks, setRecurringTasks] = useState([]);
+  const [showRecurrencePicker, setShowRecurrencePicker] = useState(false);
+  const [recurringDeleteConfirm, setRecurringDeleteConfirm] = useState(null); // { taskId, dateStr }
+  const [recurringEditConfirm, setRecurringEditConfirm] = useState(null); // { dateStr }
+  const [editingRecurrenceTaskId, setEditingRecurrenceTaskId] = useState(null); // recurring composite ID string
+  const [showRecurrenceEndDatePicker, setShowRecurrenceEndDatePicker] = useState(null); // { source: 'edit' | 'new', templateId?: number }
+  const [showAddTask, setShowAddTask] = useState(false);
+  const [spotlightTaskId, setSpotlightTaskId] = useState(null); // pending Spotlight navigation
+  const [taskAISuggestion, setTaskAISuggestion] = useState(null); // { duration, tags }
+  const [taskAISuggestionLoading, setTaskAISuggestionLoading] = useState(false);
+  const [frameNudgeSuggestion, setFrameNudgeSuggestion] = useState(null); // { taskId, taskTitle, reason, isInbox }
+  const [frameNudgeLoading, setFrameNudgeLoading] = useState(false);
+  const [frameNudgeError, setFrameNudgeError] = useState('');
+  const [frameNudgeNotice, setFrameNudgeNotice] = useState(''); // why a requested nudge produced no suggestion
+  const [frameNudgeDismissedKey, setFrameNudgeDismissedKey] = useState(''); // key = todayStr-frameId
+  const [aiSubtasksLoadingForTask, setAiSubtasksLoadingForTask] = useState(null); // taskId while loading
+
+  const [minimizedSections, setMinimizedSections] = useState(readMinimizedSections);
+  const {
+    selectedTags, setSelectedTags, showUntagged, setShowUntagged, showMobileTagFilter, setShowMobileTagFilter, toggleTag, clearTagFilter,
+    hiddenProjects, toggleHiddenProject, toggleHiddenProjectGroup, showAllProjects,
+  } = useTagFilter();
+  const [use24HourClock, setUse24HourClock] = useState(readUse24HourClock);
+  const [inboxAutoArchiveDays, setInboxAutoArchiveDays] = useState(() => {
+    const saved = localStorage.getItem('day-planner-inbox-auto-archive-days');
+    return saved !== null ? JSON.parse(saved) : 14;
+  });
+  useEffect(() => { writeItem('day-planner-inbox-auto-archive-days', JSON.stringify(inboxAutoArchiveDays)); }, [inboxAutoArchiveDays]);
+  // Recycle Bin auto-empty (#2141; utils/recycleBinRetention.js). Device-local
+  // like the inbox setting above, but its effect is not: the purge writes
+  // deletion tombstones, which sync carries to every device.
+  const [binAutoEmptyDays, setBinAutoEmptyDays] = useState(readBinAutoEmptyDays);
+  useEffect(() => { writeItem(BIN_AUTO_EMPTY_KEY, JSON.stringify(binAutoEmptyDays)); }, [binAutoEmptyDays]);
+  // Live Activity (iOS): OPT-IN, default off — the compact island widens the
+  // sensor housing enough to hide the cellular/wifi status icons, so an
+  // all-day ambient activity must be the user's choice. Device-local (not
+  // synced): each device decides for its own island.
+  const [liveActivityEnabled, setLiveActivityEnabled] = useState(() => {
+    const saved = localStorage.getItem('day-planner-live-activity');
+    return saved !== null ? JSON.parse(saved) : false;
+  });
+  useEffect(() => { writeItem('day-planner-live-activity', JSON.stringify(liveActivityEnabled)); }, [liveActivityEnabled]);
+  const [weekStartDay, setWeekStartDay] = useState(readWeekStartDay); // 0=Sunday, 1=Monday
+  useEffect(() => { writeItem('day-planner-week-start-day', JSON.stringify(weekStartDay)); }, [weekStartDay]);
+  const [homeTimezone, setHomeTimezone] = useState(() => {
+    const saved = localStorage.getItem('day-planner-home-timezone');
+    return saved || Intl.DateTimeFormat().resolvedOptions().timeZone;
+  });
+  useEffect(() => { writeItem('day-planner-home-timezone', homeTimezone); }, [homeTimezone]);
+  const [weekTimelineStartHour, setWeekTimelineStartHour] = useState(() => {
+    const saved = localStorage.getItem('day-planner-week-timeline-start-hour');
+    return saved !== null ? JSON.parse(saved) : 0;
+  });
+  useEffect(() => { writeItem('day-planner-week-timeline-start-hour', JSON.stringify(weekTimelineStartHour)); }, [weekTimelineStartHour]);
+  // The matching upper bound. 24 means "no trim", which is the default: WEEK has
+  // always drawn the whole day, and trimming it is opt-in exactly as the start
+  // hour is. Together they are what make a WEEK row tall enough to read — the
+  // view divides its height by the hours on show rather than scrolling, so an
+  // 07:00-22:00 window is 15 rows in the space 24 used to take.
+  const [weekTimelineEndHour, setWeekTimelineEndHour] = useState(() => {
+    const saved = localStorage.getItem('day-planner-week-timeline-end-hour');
+    return saved !== null ? JSON.parse(saved) : 24;
+  });
+  useEffect(() => { writeItem('day-planner-week-timeline-end-hour', JSON.stringify(weekTimelineEndHour)); }, [weekTimelineEndHour]);
+  const { weather, setWeather, weatherZip, setWeatherZip, weatherTempUnit, setWeatherTempUnit, fetchWeather } = useWeather();
+  const [weatherEnabled, setWeatherEnabled] = useState(() => {
+    const saved = localStorage.getItem('day-planner-weather-enabled');
+    return saved !== null ? JSON.parse(saved) : true;
+  });
+  const [dailyContentEnabled, setDailyContentEnabled] = useState(() => {
+    const saved = localStorage.getItem('day-planner-daily-content-enabled');
+    return saved !== null ? JSON.parse(saved) : true;
+  });
+  useEffect(() => { writeItem('day-planner-weather-enabled', JSON.stringify(weatherEnabled)); }, [weatherEnabled]);
+  useEffect(() => { writeItem('day-planner-daily-content-enabled', JSON.stringify(dailyContentEnabled)); }, [dailyContentEnabled]);
+  // Subtasks on timeline cards (utils/cardSubtasks.js), per device.
+  const [showCardSubtasks, setShowCardSubtasks] = useState(() => readShowCardSubtasks());
+  useEffect(() => { writeItem(CARD_SUBTASKS_KEY, JSON.stringify(showCardSubtasks)); }, [showCardSubtasks]);
+  const [syncUrl, setSyncUrl] = useState('');
+  // When multi-user is on, whether to include CalDAV credentials (not just URLs)
+  // in the per-user calendar config that syncs across this user's devices. Only
+  // takes effect when sync is encrypted. Defaults on; surfaced as a toggle.
+  const [syncCalendarCreds, setSyncCalendarCreds] = useState(() => {
+    const v = localStorage.getItem('day-planner-sync-calendar-creds');
+    return v === null ? true : v === 'true';
+  });
+  const [showCalendarUrlHint, setShowCalendarUrlHint] = useState(false);
+  const [currentTime, setCurrentTime] = useState(new Date());
+  const [showTimePicker, setShowTimePicker] = useState(false);
+  const [showColorPicker, setShowColorPicker] = useState(null);
+  const [expandedTaskMenu, setExpandedTaskMenu] = useState(null);
+  const [expandedNotesTaskId, setExpandedNotesTaskId] = useState(null);
+  const hasCheckedInitialWelcome = useRef(false); // Track if we've done the initial welcome check
+  const skipOnboardingPersist = useRef(false); // Skip persisting onboarding dismissal (for testing)
+  const [showDatePicker, setShowDatePicker] = useState(false);
+  const [deadlinePickerTaskId, setDeadlinePickerTaskId] = useState(null); // Task ID for deadline date picker
+  const [showMonthView, setShowMonthView] = useState(false);
+  // The month view's displayed grid range ({ from, to }, YYYY-MM-DD) while it
+  // is showing, so recurring occurrences are expanded for every cell it
+  // draws and for the day sheet opened from one; null when it is not showing.
+  const [monthViewRange, setMonthViewRange] = useState(null);
+  // Ambient Day Dial overlay ('O'). `?dial` boots straight into it — the
+  // kiosk/wall-panel entry, same idiom as the tray popup's `?tray` (a plain
+  // URL beats per-platform launch flags: it works for a Docker kiosk browser,
+  // a wall tablet's pinned PWA, and a dev server alike). Evaluated once at
+  // mount: the query string can't change without a reload.
+  // Value is false | true | 'ambient' — 'ambient' opens the dial directly in
+  // ambient (screensaver) mode; every truthiness check works unchanged.
+  const [showDayDial, setShowDayDial] = useState(() =>
+    typeof window !== 'undefined' &&
+    new URLSearchParams(window.location?.search ?? '').has('dial'));
+  const showDayDialRef = useRef(showDayDial);
+  // dayglance://day?date=YYYY-MM-DD[&view=dial|month] — the widgets' taps.
+  // view=dial opens the Day Dial over the day (the Day Dial widget);
+  // view=month opens MONTH with the day selected (the month grid widget),
+  // or the default view when MONTH is off; no view, the day view. The rules
+  // are utils/dayLink.js. The native link handlers are registered once, so
+  // what the rules read comes through a ref refreshed every render — a link
+  // after a rotation or a settings change sees the layout and views as they
+  // are now, not as they were at launch.
+  const [monthSheetRequest, setMonthSheetRequest] = useState(null);
+  const dayLinkEnvRef = useRef(null);
+  dayLinkEnvRef.current = {
+    phoneLayout: isMobile || (isTablet && !isLandscape),
+    phone: isMobile,
+    hiddenViews, defaultView, mobileDefaultView,
+  };
+  const openDayFromLink = (url) => {
+    const r = resolveDayLink(url.searchParams, dayLinkEnvRef.current);
+    // Every day link is about the calendar: leave the Goals & Projects space
+    // (a no-op on a phone, which has a tab instead).
+    setDesktopSpace('calendar');
+    if (r.date) setSelectedDate(new Date(r.date + 'T12:00:00'));
+    if (r.dial) setShowDayDial(true);
+    if (r.desktopView) setViewMode(r.desktopView);
+    if (r.mobileView) setMobileViewMode(r.mobileView);
+    // The plain setters, not MobileTabBar's handler: that one calls
+    // goToToday() and would replace the linked date (utils/dayLink.js).
+    if (r.mobileTab) { setMobileActiveTab(r.mobileTab); setMobileSettingsView('main'); }
+    setMonthSheetRequest(r.monthSheet);
+  };
+  showDayDialRef.current = showDayDial;
+  useAmbientScreensaver({ showDayDialRef, setShowDayDial });
+  const [viewedMonth, setViewedMonth] = useState(() => new Date());
+  const [mobileReviewPage, setMobileReviewPage] = useState(0);
+  const [showMobileDailySummary, setShowMobileDailySummary] = useState(false);
+  const [desktopStatsHabitsCollapsed, setDesktopStatsHabitsCollapsed] = useState(true);
+  const [desktopStatsAllTimeCollapsed, setDesktopStatsAllTimeCollapsed] = useState(true);
+  const reviewScrollRef = useRef(null);
+  const [syncNotification, setSyncNotification] = useState(null); // { type: 'success' | 'error' | 'info', message: string }
+  const [isSyncing, setIsSyncing] = useState(false);
+  const {
+    calSyncStatus, setCalSyncStatus,
+    calSyncLastSynced, setCalSyncLastSynced,
+    taskCalendarUrl, setTaskCalendarUrl,
+    taskCalendarAuth, setTaskCalendarAuth,
+    icsCalendars, setIcsCalendars,
+    primaryCalendarMeta, setPrimaryCalendarMeta,
+    syncRetentionDays, setSyncRetentionDays,
+    completedTaskUids, setCompletedTaskUids,
+    pendingImportFile, setPendingImportFile,
+    showImportModal, setShowImportModal,
+    importColor, setImportColor,
+  } = useCalendarSync();
+  // Android device calendars — populated on first load when running in the native WebView
+  const [availableCalendars, setAvailableCalendars] = useState([]);
+  // IDs of calendars to include; empty array = show all, [CALENDAR_FILTER_NONE] = show none
+  const [calendarFilter, setCalendarFilter] = useState(readCalendarFilter);
+  // When a native calendar source is present (mobile bridge or macOS EventKit),
+  // calendar events come from there — only the task calendar URL matters for sync.
+  const calSyncConfigured = hasNativeCalendar() ? !!taskCalendarUrl : !!(syncUrl || taskCalendarUrl || hasActiveIcsCalendars(icsCalendars));
+  // The settings-panel "configured" dot: green when ANY calendar source is
+  // live — CalDAV/task URLs, or the native calendar actually delivering
+  // (availableCalendars only populates once access is granted and calendars
+  // exist). Distinct from calSyncConfigured, which gates the CalDAV sync
+  // machinery and must stay false-for-native-only so the sync button doesn't
+  // offer to sync events that don't sync.
+  const calendarSourceActive = calSyncConfigured || availableCalendars.length > 0;
+  const [calendarUrlAuth, setCalendarUrlAuth] = useState(() => {
+    const saved = localStorage.getItem('day-planner-calendar-url-auth');
+    return saved ? JSON.parse(saved) : { username: '', password: '' };
+  });
+  const {
+    pendingBackupFile, setPendingBackupFile,
+    showRestoreConfirm, setShowRestoreConfirm,
+    showBackupMenu, setShowBackupMenu,
+  } = useBackup();
+  const { dailyContent, setDailyContent, contentRotation, setContentRotation, fetchAllDailyContent } = useDailyContent();
+
+  // The Inbox filter preferences, read through the same reader the headless
+  // refresh uses for the launcher's Inbox count (utils/inboxFilter.js).
+  const [inboxPriorityFilter, setInboxPriorityFilter] = useState(() => readInboxFilterPrefs().inboxPriorityFilter); // 0 = show all, 1-3 = show >= that priority
+  const [hideCompletedInbox, setHideCompletedInbox] = useState(() => readInboxFilterPrefs().hideCompletedInbox);
+  // Default true (hide) to preserve existing behavior; user can opt in to seeing them
+  const [hideProjectTasksInbox, setHideProjectTasksInbox] = useState(() => readInboxFilterPrefs().hideProjectTasksInbox);
+  const [hideStandaloneTasksInbox, setHideStandaloneTasksInbox] = useState(() => readInboxFilterPrefs().hideStandaloneTasksInbox);
+  const [inboxTagFilter, setInboxTagFilter] = useState(() => readInboxFilterPrefs().inboxTagFilter);
+  // The Inbox's order (#2394): by priority or by deadline, on this device.
+  const [inboxSort, setInboxSort] = useState(() => readInboxFilterPrefs().inboxSort);
+  // The tag "Schedule follow-up task" adds (utils/followUp.js), on this
+  // device, as the Inbox filter it pairs with is.
+  const [followUpTag, setFollowUpTagState] = useState(() => {
+    try { return normalizeFollowUpTag(localStorage.getItem(FOLLOW_UP_TAG_KEY)); } catch { return ''; }
+  });
+  const setFollowUpTag = useCallback((raw) => {
+    const tag = normalizeFollowUpTag(raw);
+    setFollowUpTagState(tag);
+    try { if (tag) localStorage.setItem(FOLLOW_UP_TAG_KEY, tag); else localStorage.removeItem(FOLLOW_UP_TAG_KEY); } catch { /* this session only */ }
+  }, []);
+  // "Open in JOBO" from a Do elsewhere (a Do card, SCHED's Do badge): the
+  // JOBO view on that date, opened at the Do's time rather than at now.
+  // JoboView takes the request once, for that date.
+  const [joboFocus, setJoboFocus] = useState(null);
+  // The phone and the portrait tablet open their own JOBO (slice 8), on the
+  // timeline tab.
+  const joboOnPhoneLayout = isMobile || (isTablet && !isLandscape);
+  const openJoboAt = useCallback(({ date, minute }) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date || '')) return;
+    setJoboFocus(Number.isFinite(minute) ? { date, minute } : null);
+    setSelectedDate(new Date(`${date}T12:00:00`));
+    if (joboOnPhoneLayout) {
+      setMobileViewMode('jobo');
+      setMobileActiveTab('timeline');
+    } else {
+      setViewMode('jobo');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [joboOnPhoneLayout]);
+  // A task a note links to, shown read-only over whatever is open.
+  const [peekTaskId, setPeekTaskId] = useState(null);
+  useEffect(() => {
+    const onPeek = (e) => { if (e.detail?.id != null) setPeekTaskId(String(e.detail.id)); };
+    window.addEventListener(PEEK_TASK_EVENT, onPeek);
+    return () => window.removeEventListener(PEEK_TASK_EVENT, onPeek);
+  }, []);
+  // The peek's "Go to task" (#2231), run after the render that follows it: a
+  // task form it saved has closed by then, and one whose save could not go
+  // through (an empty title, a recurring edit asking "this or all?") is still
+  // open, and stays where it is. Resolved again here, from the saved state.
+  const [peekGoTo, setPeekGoTo] = useState(null);
+  useEffect(() => {
+    if (!peekGoTo) return;
+    setPeekGoTo(null);
+    if (peekGoTo.fromForm && showAddTask) return;
+    const target = peekNavigationTarget(resolveTaskRef(peekGoTo.id, { tasks, unscheduledTasks, recurringTasks, recycleBin }));
+    if (target) handleSpotlightSelect(target);
+    // Runs on the request; the lists are read as that render left them.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [peekGoTo]);
+  // The peeked task's whole thread (#2145): read only while the peek is open.
+  const peekThread = useMemo(() => (peekTaskId == null ? null
+    : taskThread(peekTaskId, buildLinkIndex({ tasks, unscheduledTasks }), { tasks, unscheduledTasks, recurringTasks, recycleBin })),
+  [peekTaskId, tasks, unscheduledTasks, recurringTasks, recycleBin]);
+  const [inboxProjectFilter, setInboxProjectFilter] = useState(() => readInboxFilterPrefs().inboxProjectFilter);
+  const [inboxArchivedExpanded, setInboxArchivedExpanded] = useState(false);
+  const [priorityPromptDismissed, setPriorityPromptDismissed] = useState(() => {
+    return localStorage.getItem('priorityPromptDismissed') === 'true';
+  });
+  // Bucket List — someday/maybe space (see utils/bucketList.js). Config
+  // (headings, second-list hidden, shared notes) is synced via the cloud
+  // payload like gtdFrames; bucket ITEMS are unscheduledTasks with a bucketId.
+  const [bucketConfig, setBucketConfig] = useState(readBucketConfig);
+  useEffect(() => {
+    writeItem('day-planner-bucket-config', JSON.stringify(bucketConfig));
+  }, [bucketConfig]);
+  const updateBucketConfig = (patch) =>
+    setBucketConfig(prev => normalizeBucketConfig({ ...prev, ...patch, updatedAt: new Date().toISOString() }));
+  const [showBucketList, setShowBucketList] = useState(false);
+  // Tablet layout state
+  // Mobile layout state
+  const [mobileActiveTab, setMobileActiveTab] = useState('dayglance');
+  const [mobileWelcomeStep, setMobileWelcomeStep] = useState(0);
+  const [desktopWelcomeStep, setDesktopWelcomeStep] = useState(0);
+  const {
+    mobileEditingTask, setMobileEditingTask,
+    mobileEditIsInbox, setMobileEditIsInbox,
+  } = useMobileEdit();
+  const [mobileEditingNativeEvent, setMobileEditingNativeEvent] = useState(null);
+  const [nativeCalendarKey, setNativeCalendarKey] = useState(0);
+  // Tray popup on-screen state, pushed from the main process. Always false in
+  // the main window, which is never gated on it. Gates the native-calendar
+  // event fetch below so a hidden popup doesn't spawn the EventKit helper.
+  const trayPopupVisible = useTrayPopupVisible();
+  const [mobileSettingsView, setMobileSettingsView] = useState('main');
+  const { showWelcome, setShowWelcome, gettingStartedDismissed, setGettingStartedDismissed, onboardingComplete, setOnboardingComplete, onboardingProgress, setOnboardingProgress } = useOnboarding();
+  const [sectionInfoDismissed, setSectionInfoDismissed] = useState(() => {
+    const saved = localStorage.getItem('sectionInfoDismissed');
+    return saved ? JSON.parse(saved) : { inbox: false, tags: false, recycleBin: false };
+  });
+  const [expandedSectionInfo, setExpandedSectionInfo] = useState(null); // 'inbox' | 'tags' | 'recycleBin' | null
+  const [showDeadlinePicker, setShowDeadlinePicker] = useState(null); // task id or null
+  const calendarRef = useRef(null);
+  const timeGridRef = useRef(null);
+  const currentTimeRef = useRef(null);
+
+  // Keyboard shortcut cheat sheet
+  const [showShortcutHelp, setShowShortcutHelp] = useState(false);
+  const [showHelpModal, setShowHelpModal] = useState(false);
+  const [storagePersisted, setStoragePersisted] = useState(null);
+  // True once a persist() request has been declined by the browser. On Chromium
+  // (incl. Android) persist() grants silently based on engagement heuristics and
+  // returns false with no prompt, so we surface guidance instead of looping.
+  const [storagePersistDenied, setStoragePersistDenied] = useState(false);
+  const [storageWarnDismissed, setStorageWarnDismissed] = useState(() => {
+    try { return localStorage.getItem('storageWarnDismissed') === '1'; } catch { return false; }
+  });
+
+  const tagFilterBtnRef = useRef(null);
+
+  // Cloud Sync state
+  const {
+    cloudSyncConfig, setCloudSyncConfig,
+    cloudSyncStatus, setCloudSyncStatus,
+    cloudSyncError, setCloudSyncError,
+    cloudSyncRemoteUnreadable, setCloudSyncRemoteUnreadable,
+    cloudSyncLastSynced, setCloudSyncLastSynced,
+    cloudSyncConflict, setCloudSyncConflict,
+    syncKeyReady, setSyncKeyReady,
+    cloudSyncDebounceRef,
+    suppressCloudUploadRef,
+    suppressTimestampRef,
+    suppressClearPendingRef,
+    cloudSyncInProgressRef,
+    cloudSyncInitialDoneRef,
+    cloudSyncDownloadRef,
+    iCloudPendingRef,
+  } = useCloudSync();
+
+  // Ref so interval/timeout callbacks can read the current syncKeyReady without stale closure
+  const syncKeyReadyRef = useRef(syncKeyReady);
+  useEffect(() => { syncKeyReadyRef.current = syncKeyReady; }, [syncKeyReady]);
+
+  // True while applyEngineData is applying remote/merged data (declared here,
+  // above the intent emitters, so those hooks can read it as their remote-apply
+  // guard — a sync-driven setGoals/setTasks must NOT echo an outbound intent).
+  // Set in applyEngineData; cleared 500ms later (see applyingRemoteDataRef usage).
+  const applyingRemoteDataRef   = useRef(false); // true while applyEngineData is running
+
+  // ── Cloud sync engine ────────────────────────────────────────────────────
+  // The orchestration (download → validate → merge → apply → upload, with
+  // backoff, hard-stops, 412 retry, follow-up queueing, etc.) lives in
+  // @glance-apps/sync. Both engines and their wiring to the data are
+  // hooks/useSyncEngines.js, shared with the headless root; App.jsx owns the
+  // data callbacks (built later in the file), its status UI and the
+  // React-driven triggers (debounce timer, 60-second poll, visibility/focus
+  // listeners) further down.
+  //
+  // The engines dereference engineCallbacksRef at call time so they see fresh
+  // closures every cycle — each engine itself is constructed once.
+  const engineCallbacksRef = useRef({});
+  // The file-tier engine (useFileSyncEngine, below).
+  const cloudSyncEngineRef = useRef(null);
+  // GLANCEvault row-grained DB transport (opt-in, runs ALONGSIDE the file tier),
+  // built further down (useVaultSyncEngine); declared here for the callbacks
+  // set up before it.
+  const dbEngineRef = useRef(null);
+  // The household roster every GLANCE app shares (glance-users on the vault).
+  const rosterEngineRef = useRef(null);
+  // GLANCEvault status surfaced in the Cloud Sync settings (independent of the
+  // WebDAV file-tier status).
+  const [vaultStatus, setVaultStatus] = useState('idle');
+  const [vaultError, setVaultError] = useState(null);
+  const [vaultLastSynced, setVaultLastSynced] = useState(null);
+  // Count of synced rows the last cycle couldn't decrypt (skipped/quarantined by
+  // the engine) — surfaced in Cloud Sync settings so a key mismatch is visible.
+  const [vaultSkipped, setVaultSkipped] = useState(0);
+  // Normalized here as well as on save, so a folder stored before #2037 with a
+  // leading or trailing slash stops producing doubled slashes in the URL.
+  const syncFolder = normalizeSyncFolder(cloudSyncConfig?.syncFolder);
+  const autoBackupProviders = useMemo(() => createAutoBackupProvidersForFolder(syncFolder), [syncFolder]);
+  // Raised when the WebDAV engine reads an envelope this device has no key or
+  // passphrase for, whatever its own encryption switch says: another device
+  // turned encryption on (#2453, sync/fileTierKeyPrompt.js). It lets the
+  // unlock prompt show, and unlocking from it turns encryption on here.
+  const [fileTierKeyWanted, setFileTierKeyWanted] = useState(false);
+  useFileSyncEngine({
+    callbacksRef: engineCallbacksRef,
+    engineRef: cloudSyncEngineRef,
+    syncFolder,
+    handlers: {
+      onStatusChange:     (status) => setCloudSyncStatus(prev => {
+        // Guard so a queued 'idle' (from the 3 s/5 s auto-revert) doesn't
+        // overwrite a new in-flight cycle the user kicked off in the meantime.
+        if (status === 'idle' && (prev === 'uploading' || prev === 'downloading')) return prev;
+        return status;
+      }),
+      onError:              (msg, code) => {
+        setCloudSyncError(syncErrorText(t, msg, code));
+        // Held until a sync succeeds, not cleared with the text (#2409).
+        if (msg && code === REMOTE_UNREADABLE_CODE) setCloudSyncRemoteUnreadable(true);
+      },
+      onLastSyncedChange:   (iso) => {
+        setCloudSyncLastSynced(iso);
+        setCloudSyncRemoteUnreadable(false);
+      },
+      onConflict:           (remoteData, remoteModified, etag) =>
+        setCloudSyncConflict({ remoteData, remoteModified, etag }),
+      // While the launch key check is still pending (null) its answer is on
+      // the way and decides; a prompt raised now would flash and vanish.
+      onPassphraseRequired: () => {
+        if (syncKeyReadyRef.current === null) return;
+        setFileTierKeyWanted(true);
+        setSyncKeyReady(false);
+      },
+      onFirstSyncReload:    () => window.location.reload(),
+    },
+  });
+  // Visibility/focus listeners + 60 s poll call through this ref so they
+  // always run the latest engine method without a closure refresh.
+  cloudSyncDownloadRef.current = () => cloudSyncEngineRef.current.download();
+
+  // Cloud sync: a changed sync target (server, account or folder) invalidates what
+  // this device knows about the remote, so reconfiguration must not be followed by
+  // a write built on the OLD target's knowledge. Cancel any upload the debounce
+  // armed against the previous target (Save does not cancel it), release a hard
+  // stop the old server may have set (nothing else clears it), and read the new
+  // target once — the engine adapter refuses writes no read has backed
+  // (src/sync/verifiedWriteGuard.js).
+  const syncTargetKey = useMemo(
+    () => resolveSyncTarget(cloudSyncConfig, syncFolder)?.key ?? null,
+    [cloudSyncConfig, syncFolder],
+  );
+  const syncTargetSeenRef = useRef(syncTargetKey);
+  useEffect(() => {
+    if (syncTargetSeenRef.current === syncTargetKey) return;
+    syncTargetSeenRef.current = syncTargetKey;
+    if (cloudSyncDebounceRef.current) {
+      clearTimeout(cloudSyncDebounceRef.current);
+      cloudSyncDebounceRef.current = null;
+    }
+    cloudSyncEngineRef.current?.clearHardStop?.();
+    if (dataLoaded && cloudSyncConfig?.enabled && syncKeyReady) {
+      cloudSyncDownloadRef.current?.();
+    }
+  }, [syncTargetKey, dataLoaded, cloudSyncConfig?.enabled, syncKeyReady, cloudSyncDebounceRef, cloudSyncDownloadRef]);
+
+  // Daily Notes state — keyed by date string "YYYY-MM-DD" → { text, lastModified }
+  // Your notes on imported calendar events (utils/eventNotes.js): apart
+  // from the events, which each calendar refresh rebuilds, and on this
+  // device only. Written synchronously, so a note is kept the moment it is.
+  const [eventNotes, setEventNotes] = useState(() => readEventNotes());
+  const setEventNote = useCallback((id, text) => {
+    setEventNotes((prev) => {
+      const next = withEventNote(prev, id, text);
+      try { localStorage.setItem(EVENT_NOTES_KEY, JSON.stringify(next)); } catch { /* kept for this session */ }
+      return next;
+    });
+  }, []);
+  // Timeline magnification per view, on this device (utils/timelineZoom.js).
+  const [timelineZooms, setTimelineZooms] = useState(() => readZooms());
+  const setTimelineZoom = useCallback((view, zoom) => {
+    setTimelineZooms((prev) => {
+      const next = withZoom(prev, view, zoom);
+      try { localStorage.setItem(ZOOM_STORAGE_KEY, JSON.stringify(next)); } catch { /* kept for this session */ }
+      return next;
+    });
+  }, []);
+  // Goals & Projects card size, on this device (utils/cardSize.js).
+  const [spaceCardSize, setSpaceCardSizeState] = useState(() => readCardSize());
+  const setSpaceCardSize = useCallback((id) => setSpaceCardSizeState(writeCardSize(id)), []);
+  // Unreadable is not empty: the reader records the failure so the notes
+  // persist effect does not write {} over the stored copy (utils/loadFailures.js).
+  const [dailyNotes, setDailyNotes] = useState(readDailyNotes);
+  const localizedDailyNoteTemplate = buildLocalizedDailyNoteTemplate(t);
+  const localizedTaskHeading = buildLocalizedTaskHeading(t);
+  const [dailyNoteTemplate, setDailyNoteTemplate] = useState(() => {
+    const saved = localStorage.getItem('day-planner-daily-note-template');
+    return saved !== null ? saved : localizedDailyNoteTemplate;
+  });
+  const previousDefaultDailyNoteTemplateRef = useRef(ENGLISH_DAILY_NOTE_TEMPLATE);
+  useEffect(() => {
+    setDailyNoteTemplate(previous => localizeDefaultDailyNoteTemplate(
+      previous,
+      previousDefaultDailyNoteTemplateRef.current,
+      localizedDailyNoteTemplate,
+    ));
+    previousDefaultDailyNoteTemplateRef.current = localizedDailyNoteTemplate;
+  }, [localizedDailyNoteTemplate]);
+
+
+  // Obsidian Integration state
+  const {
+    obsidianConfig, setObsidianConfig,
+    obsidianLaunchOnWrite, setObsidianLaunchOnWrite,
+    obsidianCompletionDates, setObsidianCompletionDates,
+    obsidianSyncStatus, setObsidianSyncStatus,
+    obsidianSyncError, setObsidianSyncError,
+    obsidianVaultAccess, setObsidianVaultAccess,
+    obsidianSyncNotice, setObsidianSyncNotice,
+    obsidianLastSynced, setObsidianLastSynced,
+    obsidianVaultHandleRef,
+    obsidianSyncInProgressRef,
+    obsidianPrevTaskStateRef,
+    obsidianTasksRef,
+    obsidianInboxRef,
+  } = useObsidian();
+
+  // Wikilink autocomplete candidates — bare note names from the connected vault.
+  // Populated when the vault connects (native or FSA) and used by task-title inputs.
+  const [wikilinkCandidates, setWikilinkCandidates] = useState([]);
+  // Vault entries whose names may not sync to Windows or Android devices
+  // (issue #1358) — [{ path, reason }], computed during the same vault scan
+  // that populates wikilinkCandidates and listed read-only in Settings →
+  // Obsidian. Informational, not an error: the harm is conditional on
+  // multi-platform sync dayGLANCE cannot detect.
+  const [unportableVaultFiles, setUnportableVaultFiles] = useState([]);
+
+  // Auto-Backup state. Saved configs predating a section (e.g. `folder`) get
+  // that section's defaults merged in so downstream code can assume the shape.
+  const [autoBackupConfig, setAutoBackupConfig] = useState(() => {
+    const defaults = {
+      local: { enabled: false, frequency: 'daily' },
+      remote: { enabled: false, frequency: 'daily', provider: 'nextcloud' },
+      folder: { enabled: false, snapshotFrequency: 'daily' },
+    };
+    try {
+      const saved = localStorage.getItem('day-planner-auto-backup-config');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        return {
+          local: { ...defaults.local, ...parsed.local },
+          remote: { ...defaults.remote, ...parsed.remote },
+          folder: { ...defaults.folder, ...parsed.folder },
+        };
+      }
+    } catch {}
+    return defaults;
+  });
+  const [autoBackupStatus, setAutoBackupStatus] = useState(() => ({
+    local: { lastBackup: localStorage.getItem('day-planner-auto-backup-local-last') || null, status: 'idle' },
+    remote: { lastBackup: localStorage.getItem('day-planner-auto-backup-remote-last') || null, status: 'idle' }
+  }));
+  const [showAutoBackupManager, setShowAutoBackupManager] = useState(false);
+  const [autoBackupManagerTab, setAutoBackupManagerTab] = useState('settings'); // 'settings' | 'history'
+  const [autoBackupHistory, setAutoBackupHistory] = useState({ local: [], remote: [] });
+  const [autoBackupRestoreConfirm, setAutoBackupRestoreConfirm] = useState(null); // { type: 'local'|'remote', id, filename, timestamp }
+  const autoBackupInProgressRef = useRef(false);
+  const [showStorageBreakdown, setShowStorageBreakdown] = useState(false);
+  const [showIntentActivityLog, setShowIntentActivityLog] = useState(false);
+
+  const syncAllRef = useRef(null);
+
+  // Multi-user: owner stamped onto newly created habits/routines. Updated each
+  // render (below, once multi-user state exists) to the habits/routines
+  // dashboard's active user. null = single-user mode → items are left unowned.
+  const hrOwnerRef = useRef(null);
+
+  // Settings & Reminders modals
+  const [showSettings, setShowSettings] = useState(false);
+  // Links into Settings at a topic and section (components/settings/settingsLink.js).
+  const { settingsLink, setSettingsLink, openSettings } = useSettingsLink({
+    isMobile, setShowSettings, setMobileActiveTab, setMobileSettingsView,
+  });
+  const [collapsedSettings, setCollapsedSettings] = useState({ cloudSync: false, calSync: true, ai: true, obsidian: true, todoist: true, trmnl: true, multiUser: true, intent: true, automationIntents: true, localIntegrations: true });
+  const [updateInfo, setUpdateInfo] = useState(null);
+  const [updateDismissedVersion, setUpdateDismissedVersion] = useState(() => localStorage.getItem('dayglance-update-dismissed') || null);
+  const toggleSettingsSection = (key) => setCollapsedSettings(prev => ({ ...prev, [key]: !prev[key] }));
+  const {
+    showRemindersSettings, setShowRemindersSettings,
+    reminderSettings, setReminderSettings,
+    showMorningTimePicker, setShowMorningTimePicker,
+    applyReminderPreset,
+    updateCategoryReminder,
+  } = useReminders();
+  const { soundEnabled, setSoundEnabled, playUISound, playFocusSound } = useAudio();
+  const {
+    habits, setHabits,
+    habitLogs, setHabitLogs,
+    habitsEnabled, setHabitsEnabled,
+    showHabitModal, setShowHabitModal,
+    editingHabit, setEditingHabit,
+    draggedHabitIdx, setDraggedHabitIdx,
+    habitOverflowOpen, setHabitOverflowOpen,
+    habitLongPressId, setHabitLongPressId,
+    habitEditingCountId, setHabitEditingCountId,
+    habitDayPopup, setHabitDayPopup,
+    habitLongPressTimer,
+    habitLongPressOpenedAt,
+    activeHabits: allActiveHabits,
+    habitStreaks,
+    getTodayHabitCount,
+    incrementHabit,
+    setHabitCount,
+    addHabit,
+    updateHabit,
+    archiveHabit,
+    deleteHabit,
+    reorderHabits,
+    syncHealthConnectHabitsRef,
+    refreshHealthPermsRef,
+    healthPerms,
+    addStepsHabit,
+    addSleepHabit,
+  } = useHabits({ playUISound, hrOwnerRef });
+  const {
+    routineDefinitions, setRoutineDefinitions,
+    todayRoutines: allTodayRoutines, setTodayRoutines,
+    routinesDate, setRoutinesDate,
+    removedTodayRoutineIds, setRemovedTodayRoutineIds,
+    showRoutinesDashboard, setShowRoutinesDashboard,
+    dashboardSelectedChips, setDashboardSelectedChips,
+    routineAddingToBucket, setRoutineAddingToBucket,
+    routineNewChipName, setRoutineNewChipName,
+    routineTimePickerChipId, setRoutineTimePickerChipId,
+    routineDeleteConfirm, setRoutineDeleteConfirm,
+    routineFocusedChipId, setRoutineFocusedChipId,
+    routineDurationEditId, setRoutineDurationEditId,
+    routinesEnabled, setRoutinesEnabled,
+    routineCompletions, setRoutineCompletions, toggleRoutineCompletion,
+    routineCompletionTimestamps, setRoutineCompletionTimestamps,
+    openRoutinesDashboard,
+    addRoutineChip,
+    deleteRoutineChip,
+    toggleRoutineChipSelection,
+    handleRoutinesDone,
+    selectTodayChipsForOwner,
+  } = useRoutines({ currentTime, onboardingProgress, setOnboardingProgress, hrOwnerRef });
+  const {
+    goals, setGoals,
+    projects, setProjects,
+    areas, setAreas,
+    goalsAreaFilter, setGoalsAreaFilter,
+    goalsViewMode, setGoalsViewMode,
+    showCompletedGoals, setShowCompletedGoals,
+    desktopSpace, setDesktopSpace, toggleDesktopSpace,
+    showGoalsDashboard, setShowGoalsDashboard,
+    goalsProjectsEnabled, setGoalsProjectsEnabled,
+    addGoal, updateGoal: updateGoalEntity, deleteGoal: deleteGoalEntity,
+    addArea, updateArea, deleteArea, reorderAreas,
+    addProject, updateProject: updateProjectEntity, deleteProject: deleteProjectEntity, moveProject,
+    applyTaskDefaultsToProjects,
+  } = useGoalsProjects();
+  // Archive/restore cascades to the rows under a project or goal, and restore
+  // puts back exactly what the archive changed (#2260, hooks/useArchiveCascade.js).
+  const { updateProject, updateGoal } = useArchiveCascade({
+    projects, goals, tasksLiveRef, unscheduledLiveRef,
+    updateProjectEntity, updateGoalEntity, setTasks, setUnscheduledTasks, setProjects,
+  });
+  // Deleting a project/goal must also clean the rows that point at it, or they
+  // become invisible: a task keeps its projectId and the Inbox treats it as a
+  // project task; a project keeps its goalId and belongs to neither the goal's
+  // list nor the standalone one. These wrappers are what the rest of the app
+  // calls, so the UI, the intent transports and the MCP write layer all reach
+  // the same cascade (utils/deleteCascade.js).
+  const deleteProject = useCallback((projectId) => {
+    detachDeletedProject(projectId, { setTasks, setUnscheduledTasks, setRecurringTasks, setRecycleBin });
+    deleteProjectEntity(projectId);
+  }, [deleteProjectEntity, setTasks, setUnscheduledTasks, setRecurringTasks, setRecycleBin]);
+  const deleteGoal = useCallback((goalId) => {
+    reparentDeletedGoal(goalId, { setProjects });
+    deleteGoalEntity(goalId);
+  }, [deleteGoalEntity, setProjects]);
+  // JOBO ledger (docs/jobo-ledger-persistence.md). The hook is the only
+  // writer. `joboRecords` is undefined until the ledger has loaded, and the
+  // sync payload omits the collection while it is: undefined means "this
+  // device has not loaded its ledger", [] would claim it is empty. The flag
+  // gates the interface, never the data: a device with JOBO off still loads,
+  // stores, pushes, pulls and merges records.
+  const {
+    joboRecords, joboLoaded, joboWritable, joboError,
+    recordJobo, applyRemoteJobo, restoreJobo, readJoboWorkingSet, reloadJobo,
+  } = useJoboLedger();
+  // The engine and the backup builders can run a beat after a render.
+  const joboRecordsRef = useRef(joboRecords);
+  joboRecordsRef.current = joboRecords;
+  // A ledger write that fails is held and retried by the next apply, and the
+  // vault tier re-delivers the row until it lands; until slice 5 has a place
+  // to show it, the failure is at least not silent.
+  useEffect(() => {
+    if (joboError) console.warn('[jobo] ledger storage error:', joboError);
+  }, [joboError]);
+  // Every restore path writes the ledger FIRST, awaited, and aborts on failure:
+  // the checked IndexedDB write is the one step in a restore that can fail, so
+  // it runs before the localStorage replacement that cannot. A ledger left at
+  // the old point in time under a restored plan would silently disagree with
+  // it, and a write still in flight at reload is lost. The throw lands in each
+  // path's own catch, which alerts and leaves the app as it was.
+  const restoreJoboOrThrow = async (data) => {
+    if (!Array.isArray(data?.joboRecords)) return; // an older backup: the ledger is left as is
+    const result = await restoreJobo(data.joboRecords);
+    if (!result.ok) throw new Error(`JOBO ledger: ${result.error}`);
+  };
+  const [projectFilter, setProjectFilter] = useState(null);
+  // Clear project filter when the selected date changes
+  useEffect(() => { setProjectFilter(null); }, [selectedDate]);
+
+  // ── Multi-user ────────────────────────────────────────────────────────────
+  const [multiUserEnabled, setMultiUserEnabled] = useState(readMultiUserEnabled);
+  const [users, setUsers] = useState(readUsers);
+  const [meUserSyncId, setMeUserSyncId] = useState(readMeUserSyncId);
+  const isVisibleForUser = useCallback(
+    (task) => isTaskVisibleForUser(task, multiUserEnabled, meUserSyncId),
+    [multiUserEnabled, meUserSyncId],
+  );
+
+  // Projects visible to the current user — used to filter hyperGLANCE sessions
+  // (a project's sessions only show for its assigned users, or everyone if
+  // unassigned). Shared so every timeline/glance surface filters identically.
+  const hgVisibleProjects = useMemo(() => projects.filter(isVisibleForUser), [projects, isVisibleForUser]);
+
+  // Habits & Routines use a single-owner model (not the broadcast-with-filter
+  // model used by tasks/goals/projects). Everyday rings and the timeline always
+  // show the current user's ("me") items; the management dashboards have a
+  // switcher (hrViewUserSyncId, default = me) to view/edit any member's items.
+  const [hrViewUserSyncId, setHrViewUserSyncId] = useState(meUserSyncId);
+  // Keep the switcher pointed at a valid, existing user; fall back to "me".
+  useEffect(() => {
+    setHrViewUserSyncId(prev => {
+      if (!multiUserEnabled) return meUserSyncId;
+      const stillExists = prev && users.some(u => !u.deleted && (u.syncId ?? u.id) === prev);
+      return stillExists ? prev : meUserSyncId;
+    });
+  }, [multiUserEnabled, meUserSyncId, users]);
+
+  // Owner stamped onto items created from the dashboards (the active/switcher
+  // user). null in single-user mode so nothing is stamped.
+  useEffect(() => {
+    hrOwnerRef.current = multiUserEnabled ? (hrViewUserSyncId || meUserSyncId || null) : null;
+  });
+
+  // True when `item` belongs to `syncId` (or is unowned — unowned items show to
+  // whoever is viewing, matching tasks' empty-assignment "everybody" default).
+  const ownedBy = useCallback(
+    (item, syncId) => isOwnedBy(item, multiUserEnabled, meUserSyncId, syncId),
+    [multiUserEnabled, meUserSyncId],
+  );
+
+  // Stricter ownership test for the management dashboards (the Habit/Routine
+  // owner switcher). Unlike ownedBy, an UNOWNED item belongs to "me" only — it
+  // must never surface under another member, where it would render and be
+  // deletable by someone who doesn't own it (the cross-owner leak that let
+  // "Maggie" see and delete "Jason"'s habits). ownedBy keeps the looser
+  // "unowned = everyone" rule for the everyday "my" rings/timeline so legacy
+  // unstamped items still show for the primary user.
+  const managedBy = useCallback((item, syncId) => {
+    if (!multiUserEnabled) return true;
+    if (item.ownerSyncId) return item.ownerSyncId === syncId;
+    return syncId === meUserSyncId; // unowned → me's (null === null shows in the default view)
+  }, [multiUserEnabled, meUserSyncId]);
+
+  // Everyday "my" habits (rings/glance); management list for the switcher user.
+  const activeHabits = useMemo(
+    () => allActiveHabits.filter(h => ownedBy(h, meUserSyncId)),
+    [allActiveHabits, ownedBy, meUserSyncId]
+  );
+  const managedHabits = useMemo(
+    () => allActiveHabits.filter(h => managedBy(h, hrViewUserSyncId)),
+    [allActiveHabits, managedBy, hrViewUserSyncId]
+  );
+  // Whether the switcher is pointed at "me" and unowned (legacy/unstamped) habits
+  // are present — gates the "Claim" affordance so the primary user can deterministically
+  // take ownership of habits the one-time migration failed to stamp.
+  const hasUnownedHabits = useMemo(
+    () => multiUserEnabled && habits.some(h => !h.ownerSyncId),
+    [multiUserEnabled, habits]
+  );
+  // Stamp every unowned habit (active + archived) with the current "me" so it
+  // stops surfacing for other members and survives cloud sync as explicitly owned.
+  const claimUnownedHabits = useCallback(() => {
+    if (!meUserSyncId) return;
+    const now = new Date().toISOString();
+    setHabits(prev => prev.some(h => !h.ownerSyncId)
+      ? prev.map(h => h.ownerSyncId ? h : { ...h, ownerSyncId: meUserSyncId, lastModified: now })
+      : prev);
+  }, [meUserSyncId, setHabits]);
+
+  // Routine equivalent of the habit claim: unowned routine chips or unowned
+  // placed today-routines mean the dashboard would surface them under the
+  // viewer's own tab. Stamp them with "me" deterministically.
+  const hasUnownedRoutines = useMemo(
+    () => multiUserEnabled && (
+      Object.values(routineDefinitions).some(arr => arr.some(c => !c.ownerSyncId))
+      || allTodayRoutines.some(r => !r.ownerSyncId)
+    ),
+    [multiUserEnabled, routineDefinitions, allTodayRoutines]
+  );
+  const claimUnownedRoutines = useCallback(() => {
+    if (!meUserSyncId) return;
+    const now = new Date().toISOString();
+    setRoutineDefinitions(prev => {
+      let any = false;
+      const next = {};
+      for (const [bucket, arr] of Object.entries(prev)) {
+        next[bucket] = arr.map(c => {
+          if (c.ownerSyncId) return c;
+          any = true;
+          return { ...c, ownerSyncId: meUserSyncId, lastModified: now };
+        });
+      }
+      return any ? next : prev;
+    });
+    setTodayRoutines(prev => prev.some(r => !r.ownerSyncId)
+      ? prev.map(r => r.ownerSyncId ? r : { ...r, ownerSyncId: meUserSyncId, lastModified: now })
+      : prev);
+  }, [meUserSyncId, setRoutineDefinitions, setTodayRoutines]);
+
+  // Everyday timeline/widgets show only my placed routines; persistence and
+  // cloud sync use the full `allTodayRoutines` so other members' entries are
+  // preserved across saves.
+  const todayRoutines = useMemo(
+    () => allTodayRoutines.filter(r => ownedBy(r, meUserSyncId)),
+    [allTodayRoutines, ownedBy, meUserSyncId]
+  );
+
+  // The single description of "what routines occupy a date", shared by the MCP
+  // read surface, frame availability, and the drag-and-drop conflict resolver.
+  // Before this existed each of those three answered the question its own way
+  // and two of them disagreed: frame availability counted no routines at all,
+  // so the "N min free" readouts over-reported whenever a routine sat inside a
+  // frame. `routines` is the OWNER-SCOPED list for the same reason the bridge
+  // gets it: isVisibleForUser tests assignedUserSyncIds, which routines do not
+  // carry, so it would admit every member's.
+  const routineOccupancy = useMemo(() => ({
+    routines: todayRoutines,
+    routinesDate,
+    routineCompletions,
+    routinesEnabled,
+    todayDate: dateToString(currentTime),
+  }), [todayRoutines, routinesDate, routineCompletions, routinesEnabled, currentTime]);
+
+  // SCHED: give a routine a concrete time today (pill → placed timeline block),
+  // the tap-a-time equivalent of dragging the pill onto the grid.
+  const scheduleRoutineAt = (routineId, startTime) => {
+    setTodayRoutines(prev => prev.map(r => r.id === routineId
+      ? { ...r, startTime, isAllDay: false, duration: r.duration || 15, lastModified: new Date().toISOString() }
+      : r));
+    playUISound('tick');
+  };
+
+  // Legacy unowned habits / routine chips / today-routines / frames are
+  // intentionally NOT auto-migrated to the current user. Claiming is explicit
+  // (claimUnownedHabits / claimUnownedRoutines / claimUnownedFrames). A
+  // per-device one-shot migration was removed: it raced cloud sync (a download
+  // reverts the local stamp before the one-shot latch can retry, so it never
+  // actually stamped anything) and, when it did fire, stamped each device's own
+  // user onto shared items — manufacturing competing claims across devices.
+
+  const focusDoRef = useRef(null);
+  const {
+    showFocusMode, setShowFocusMode,
+    focusPhase, setFocusPhase,
+    focusTimerSeconds, setFocusTimerSeconds,
+    focusCycleCount, setFocusCycleCount,
+    focusSessionStart, setFocusSessionStart,
+    focusWorkMinutes, setFocusWorkMinutes,
+    focusBreakMinutes, setFocusBreakMinutes,
+    focusLongBreakMinutes, setFocusLongBreakMinutes,
+    focusCompletedTasks, setFocusCompletedTasks,
+    focusShowStats, setFocusShowStats,
+    focusShowSettings, setFocusShowSettings,
+    focusTimerRunning, setFocusTimerRunning,
+    focusTaskMinutes, setFocusTaskMinutes,
+    focusBlockTasks, setFocusBlockTasks,
+    focusLog, setFocusLog,
+    focusLogModalDate, setFocusLogModalDate,
+    wakeLockSentinel,
+    focusTimerRef,
+    handleFocusTimerEndRef,
+    exitFocusModeRef,
+    focusModeAvailableRef,
+  } = useFocusMode({ onTimerTransition: event => focusDoRef.current?.transition(event) });
+
+  // ── HyperGLANCE state ────────────────────────────────────────────────────
+  const [showHyperGlanceMode, setShowHyperGlanceMode] = React.useState(false);
+  const [hyperGlanceProjectId, setHyperGlanceProjectId] = React.useState(null);
+  const [hyperGlanceSessionDate, setHyperGlanceSessionDate] = React.useState(null);
+  const [hgTimerSeconds, setHgTimerSeconds] = React.useState(0);
+  const [hgTimerRunning, setHgTimerRunning] = React.useState(false);
+  const [hgTimerPhase, setHgTimerPhase] = React.useState('work'); // 'work' | 'break'
+  const [hgWorkMinutes, setHgWorkMinutes] = React.useState(25);
+  const [hgBreakMinutes, setHgBreakMinutes] = React.useState(5);
+  const [hgLongBreakMinutes, setHgLongBreakMinutes] = React.useState(15);
+  const [hgCycleCount, setHgCycleCount] = React.useState(0);
+  const [hgExitConfirm, setHgExitConfirm] = React.useState(false);
+  const [hgShowSettings, setHgShowSettings] = React.useState(true);
+  const [hgCompleted, setHgCompleted] = React.useState(false);
+  const hgTimerRef = React.useRef(null);
+
+  const {
+    trmnlConfig, setTrmnlConfig,
+    trmnlSyncStatus, setTrmnlSyncStatus,
+    trmnlLastSynced, setTrmnlLastSynced,
+    trmnlSyncTimerRef,
+    trmnlLastPushRef,
+    trmnlBackoffUntilRef,
+    trmnlBackoffCountRef,
+    trmnlLastFingerprintRef,
+    trmnlSyncInProgressRef,
+    performTrmnlSyncRef,
+    performTrmnlSync,
+  } = useTrmnlSync({
+    tasks, unscheduledTasks, recurringTasks, isVisibleForUser,
+    selectedDate, use24HourClock,
+    activeHabits, habits, habitLogs,
+    weather, weatherTempUnit, dailyNotes,
+    todayRoutines, routinesEnabled,
+    dataLoaded, t,
+  });
+
+  // GTD Frames state. Before useUndo, whose snapshots include Frames.
+  const {
+    gtdFrames, setGtdFrames,
+    frameSets, setFrameSets,
+    showFramesModal, setShowFramesModal,
+    framesModalTab, setFramesModalTab,
+    editingFrame, setEditingFrame,
+    smartScheduleResults, setSmartScheduleResults,
+    smartScheduleLoading, setSmartScheduleLoading,
+    smartScheduleError, setSmartScheduleError,
+    smartScheduleAccepted, setSmartScheduleAccepted,
+    showRescheduleModal, setShowRescheduleModal,
+    rescheduleResults, setRescheduleResults,
+    rescheduleLoading, setRescheduleLoading,
+    rescheduleError, setRescheduleError,
+    rescheduleAccepted, setRescheduleAccepted,
+    frameContextMenu, setFrameContextMenu,
+    quickAddFrameModal, setQuickAddFrameModal,
+    frameAdjustModal, setFrameAdjustModal,
+    frameAdjustTimeField, setFrameAdjustTimeField,
+    frameScheduleModal, setFrameScheduleModal,
+  } = useGTDFrames();
+
+  // Multi-user: a member is soft-deleted from the roster (`users[].deleted`),
+  // and the rows assigned to them keep the syncId. isVisibleForUser only shows
+  // a task/project/goal to the members in assignedUserSyncIds (or to everyone
+  // when the list is empty), so a reference to a deleted member hides the row
+  // from EVERY remaining user. Habits/routines/frames use ownerSyncId instead.
+  // Clearing the reference makes the row unassigned; utils/deleteCascade.js
+  // also stamps the repair so it wins the next merge.
+  useEffect(() => {
+    if (!dataLoaded || !multiUserEnabled) return;
+    const deletedUserSyncIds = users
+      .filter(user => user.deleted)
+      .map(user => String(user.syncId ?? user.id));
+    if (deletedUserSyncIds.length === 0) return;
+    clearDeletedMemberRefs(deletedUserSyncIds, {
+      setTasks, setUnscheduledTasks, setRecurringTasks, setRecycleBin,
+      setProjects, setGoals, setHabits, setRoutineDefinitions, setTodayRoutines, setGtdFrames, setFrameSets,
+    });
+    // The setters are stable; this runs once per roster load, not per render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dataLoaded, multiUserEnabled, users]);
+
+  const { undoToast, setUndoToast, pushUndo, pushUndoAction, performUndo, performRedo } = useUndo({
+    tasks, unscheduledTasks, recycleBin, recurringTasks, gtdFrames, frameSets,
+    setTasks, setUnscheduledTasks, setRecycleBin, setRecurringTasks, setGtdFrames, setFrameSets,
+    playUISound, t,
+  });
+  // The series as they stand now, for an undo step that must check the
+  // current state rather than the one its button saw (the Check's Skip).
+  const recurringTasksNowRef = useRef(recurringTasks);
+  recurringTasksNowRef.current = recurringTasks;
+  const readRecurringTasks = useCallback(() => recurringTasksNowRef.current, []);
+
+  // The tag manager (#2136): rename, merge or remove a tag on every task.
+  const [showTagManager, setShowTagManager] = useState(false);
+  const { applyTagEdit } = useTagManager({
+    tasks, unscheduledTasks, recurringTasks,
+    setTasks, setUnscheduledTasks, setRecurringTasks, setGtdFrames,
+    setSelectedTags, setInboxTagFilter, followUpTag, setFollowUpTag,
+    pushUndo, setUndoToast,
+  });
+
+  // Kept updated every render so the URL action handler reads the latest task state,
+  // including tasks that loaded from persistence after the initial render.
+  const urlActionContextRef = useRef(null);
+  urlActionContextRef.current = {
+    tasks, unscheduledTasks, recurringTasks, projects,
+    setTasks, setUnscheduledTasks, setRecurringTasks,
+    goals, addGoal, updateGoal, deleteGoal,
+    navigate: tab => {
+      const mobileTab = tab === 'glance' ? 'dayglance' : tab;
+      setMobileActiveTab(mobileTab);
+      if (tab === 'glance' || tab === 'inbox') setTabletActiveTab(tab === 'glance' ? 'glance' : 'inbox');
+    },
+  };
+
+  useUnreadableRemoteToast({ unreadable: cloudSyncRemoteUnreadable, setUndoToast, t });
+
+  // URL action handler: fires once on mount. Reads ?action= from the URL, dispatches
+  // through handleIntent (or shows a hint for 'query'), and shows a toast outcome.
+  useUrlActionHandler({ contextRef: urlActionContextRef, setUndoToast });
+
+  const {
+    showEmptyBinConfirm, setShowEmptyBinConfirm,
+    showMobileRecycleBin, setShowMobileRecycleBin,
+    undeleteTask,
+    emptyRecycleBin,
+    confirmEmptyBin,
+    deleteFromBin,
+  } = useRecycleBin({
+    recycleBin, setRecycleBin,
+    pushUndo,
+    setTasks, setUnscheduledTasks,
+    playUISound,
+    onStorageFull: () => setUndoToast({ message: t('backup.storageFull'), kind: 'warning' }),
+    onDeleted: (said) => setUndoToast({ message: said ?? t('app.deleteForever'), actionable: true }),
+    autoEmptyDays: binAutoEmptyDays, dataLoaded, isTrayMode,
+  });
+  // A daily sample of local-storage use and a warning before it is full (#2141).
+  useStorageProjection({ dataLoaded, isTrayMode, setUndoToast, t });
+
+  // AI configuration, voice input, and weekly review state
+  const {
+    aiConfig: rawAiConfig, setAiConfig,
+    aiEnvKeys,
+    aiConnectionStatus, setAiConnectionStatus,
+    aiConnectionMessage, setAiConnectionMessage,
+    aiOllamaHelp, setAiOllamaHelp,
+    showVoiceInput, setShowVoiceInput,
+    voiceIsRecording, setVoiceIsRecording,
+    voiceIsTranscribing, setVoiceIsTranscribing,
+    voiceTranscript, setVoiceTranscript,
+    voiceParsedTasks, setVoiceParsedTasks,
+    voiceTaskTimePickerIdx, setVoiceTaskTimePickerIdx,
+    voiceParsedEdits, setVoiceParsedEdits,
+    voiceIsParsing, setVoiceIsParsing,
+    voiceParseError, setVoiceParseError,
+    voiceEditingParsed, setVoiceEditingParsed,
+    voiceManualMode, setVoiceManualMode,
+    voiceMicError, setVoiceMicError,
+    voiceRecorderRef,
+    voiceAudioChunksRef,
+    voiceAutoStartRef,
+    voiceTextareaRef,
+    voiceAllTagsRef,
+    voiceBuildTaskContextRef,
+    voiceResolveTaskMatchRef,
+    voiceCanRecord,
+    showWeeklyReview, setShowWeeklyReview,
+    showWeeklyReviewTimePicker, setShowWeeklyReviewTimePicker,
+    showWeeklyReviewReminder, setShowWeeklyReviewReminder,
+    lastWeeklyReviewFiredRef,
+    weeklyReviewDismissedRef,
+    morningGlanceText, setMorningGlanceText,
+    morningGlanceLoading, setMorningGlanceLoading,
+    morningGlanceDismissed, setMorningGlanceDismissed,
+    morningGlanceError, setMorningGlanceError,
+    eveningGlanceText, setEveningGlanceText,
+    eveningGlanceLoading, setEveningGlanceLoading,
+    eveningGlanceDismissed, setEveningGlanceDismissed,
+    eveningGlanceError, setEveningGlanceError,
+    weeklyAISummary, setWeeklyAISummary,
+    weeklyAILoading, setWeeklyAILoading,
+    weeklyAIError, setWeeklyAIError,
+  } = useVoiceAI();
+
+  // Regional AI suppression: on the China (CN) App Store storefront the app must
+  // deactivate its generative-AI features to comply with App Store Review Guideline 5
+  // (Deep Synthesis / MIIT licensing). When the storefront is China we force the AI
+  // config off and hide the AI settings section. Signal by platform:
+  //   - macOS (Electron): async over IPC — StoreKit storefront with an OS-region
+  //     fallback (see electron/storefront.ts).
+  //   - iOS: synchronous StoreKit storefront via the native bridge — the app is the
+  //     App Store client, so the storefront resolves directly (no helper needed).
+  //   - Android / web: no App Store storefront, so suppression stays off.
+  const [aiSuppressed, setAiSuppressed] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    const isChina = (country) => {
+      const c = (country || '').toUpperCase();
+      return c === 'CN' || c === 'CHN';
+    };
+    const electron = typeof window !== 'undefined' ? window.electronAPI : null;
+    if (electron?.getStorefrontCountry) {
+      electron.getStorefrontCountry()
+        .then((res) => { if (!cancelled && isChina(res?.country)) setAiSuppressed(true); })
+        .catch(() => {});
+    } else if (typeof window !== 'undefined' && window.DayGlanceIOS && window.DayGlanceNative?.getStorefrontCountry) {
+      // Synchronous native bridge call — returns the alpha-3 storefront code.
+      try { if (isChina(window.DayGlanceNative.getStorefrontCountry())) setAiSuppressed(true); } catch {}
+    }
+    return () => { cancelled = true; };
+  }, []);
+
+  // Effective AI config seen by every consumer (App effects + FeaturesContext).
+  // When suppressed we force `enabled: false` so all AI calls short-circuit, without
+  // mutating the user's stored config (they keep their settings if they ever leave
+  // the CN storefront). When not suppressed this is the raw config unchanged.
+  //
+  // Apple Intelligence (src/appleIntelligence.js) needs no key but does need
+  // the model to be on the device, which only the device can say and which
+  // changes while the app runs. `aiHasCredentials` reads that from the
+  // module, not from the config, so the config is given a NEW identity when
+  // the answer changes: every consumer memoised on `aiConfig` re-reads it.
+  // Only while that provider is in use: the main one, or a feature's own.
+  const appleIntelligence = useAppleIntelligenceStatus();
+  const appleIntelligenceState = aiConfigUsesProvider(rawAiConfig, APPLE_PROVIDER) ? appleIntelligence.state : null;
+  // Gemini Nano (src/geminiNano.js) is the same on Android. The device is
+  // asked only while that provider is in use: asking wakes the system's AI
+  // service, which a phone that never chose it has no reason to do.
+  const usesGeminiNano = aiConfigUsesProvider(rawAiConfig, NANO_PROVIDER);
+  const geminiNano = useGeminiNanoStatus({ watch: usesGeminiNano });
+  const geminiNanoState = usesGeminiNano ? geminiNano.state : null;
+  const aiConfig = useMemo(
+    () => (aiSuppressed ? { ...rawAiConfig, enabled: false }
+      : appleIntelligenceState || geminiNanoState ? { ...rawAiConfig }
+      : rawAiConfig),
+    [rawAiConfig, aiSuppressed, appleIntelligenceState, geminiNanoState],
+  );
+
+  // Frames owned by me — the everyday set used for AI gating (smart-schedule /
+  // reschedule button visibility, empty states, keyboard shortcuts). Mirrors
+  // activeHabits/todayRoutines so the UI reflects my frames only, consistent
+  // with what the AI actually operates on (getFrameInstancesForDate is
+  // already me-filtered).
+  const myFrames = useMemo(
+    () => gtdFrames.filter(f => ownedBy(f, meUserSyncId)),
+    [gtdFrames, ownedBy, meUserSyncId]
+  );
+
+  // GTD Frames equivalent of the habit/routine claim. Must live after the
+  // useGTDFrames() destructure above — gtdFrames/setGtdFrames are in the
+  // temporal dead zone before that point.
+  const hasUnownedFrames = useMemo(
+    () => multiUserEnabled && gtdFrames.some(f => !f.ownerSyncId),
+    [multiUserEnabled, gtdFrames]
+  );
+  const claimUnownedFrames = useCallback(() => {
+    if (!meUserSyncId) return;
+    const now = new Date().toISOString();
+    setGtdFrames(prev => prev.some(f => !f.ownerSyncId)
+      ? prev.map(f => f.ownerSyncId ? f : { ...f, ownerSyncId: meUserSyncId, lastModified: now })
+      : prev);
+  }, [meUserSyncId, setGtdFrames]);
+
+  // { x, y, taskId, isRecurring, isImported, isAllDay, dateStr, onEdit?, onNotes? }: a
+  // surface with its own editor or notes panel passes them (SchedTaskCard, #2132).
+  const [taskContextMenu, setTaskContextMenu] = useState(null);
+  const [timelineContextMenu, setTimelineContextMenu] = useState(null); // { x, y, dateStr, timeMinutes }
+  const [hgContextMenu, setHgContextMenu] = useState(null); // { x, y, projectId, date, isCompleted }
+  const [hgAdjustModal, setHgAdjustModal] = useState(null); // { projectId, date, time, duration }
+  const [hgAdjustTimeField, setHgAdjustTimeField] = useState(null); // 'start' | 'end' | null
+  const [pendingEditProjectId, setPendingEditProjectId] = useState(null);
+
+  // Incomplete tasks modal
+  const [showIncompleteTasks, setShowIncompleteTasks] = useState(null); // null | 'today' | 'allTime'
+  const [dailyStatsHabitsCollapsed, setDailyStatsHabitsCollapsed] = useState(true);
+  const [dailyStatsAllTimeCollapsed, setDailyStatsAllTimeCollapsed] = useState(true);
+
+  // Spotlight search
+  const [showSpotlight, setShowSpotlight] = useState(false);
+  const [spotlightQuery, setSpotlightQuery] = useState('');
+  const [spotlightSelectedIndex, setSpotlightSelectedIndex] = useState(0);
+  const spotlightInputRef = useRef(null);
+  // Native calendar events the timeline only fetches for a ±2-day window. When the
+  // spotlight search opens we fetch a much wider window so device-calendar events
+  // become searchable (see the effect near the native-calendar fetch below).
+  const [spotlightNativeTasks, setSpotlightNativeTasks] = useState([]);
+
+  // Open the Goals & Projects space on a goal, a project or an area: a
+  // widget or launcher link (drainPendingDeepLinkRef) and a Spotlight result
+  // (#2131). Assigned further down, once everything it reads is in scope.
+  const openGoalsTargetRef = useRef(null);
+  const openGoalsTarget = useCallback((action, id) => openGoalsTargetRef.current?.(action, id), []);
+
+  const { changeDate, goToToday, goToDate, handleSpotlightSelect, goToOverdueTask } = useNavigation({
+    visibleDays,
+    effectiveViewMode,
+    monthViewActive,
+    plannerYearView: monthViewActive && plannerCalendarMode === 'year',
+    weekViewMode,
+    weekStartDay,
+    dayViewMode,
+    dayViewSkipBlock: dayViewEffectiveSkip,
+    rollingDayPausedOn,
+    setRollingDayPausedOn,
+    selectedDate,
+    setSelectedDate,
+    setShowMonthView,
+    setShowSpotlight,
+    isMobile,
+    setMobileActiveTab,
+    setTabletActiveTab,
+    setInboxProjectFilter,
+    setInboxArchivedExpanded,
+    setDailyNotesModalDate,
+    calendarRef,
+    closePlanner,
+    openGoalsTarget,
+    setDesktopSpace,
+  });
+
+  const {
+    allTimeScheduledCount,
+    allTimeCompletedCount,
+    totalCompletedMinutes,
+    totalScheduledMinutes,
+    actualTodayNonImportedTasks,
+    actualTodayCompletedTasks,
+    actualTodayCompletedMinutes,
+    actualTodayPlannedMinutes,
+    actualTodayFocusMinutes,
+    allTimeFocusMinutes,
+    inboxCompletedTodayCount,
+    inboxCompletedTodayMinutes,
+    allTimeInboxCompletedCount,
+    allTimeInboxCompletedMinutes,
+    projectTasksCompletedTodayCount,
+    projectTasksCompletedTodayMinutes,
+    allTimeUnscheduledProjectDoneCount,
+    allTimeUnscheduledProjectDoneMinutes,
+    allTimeGoalsCreated,
+    allTimeGoalsCompleted,
+    allTimeProjectsCreated,
+    allTimeProjectsCompleted,
+    todayCompletedGoals,
+    todayCompletedProjects,
+    todayDueGoals,
+    todayDueProjects,
+    consecutiveDayStreak,
+    todayIncompleteTasks,
+    allTimeIncompleteTasks,
+  } = useStats({ tasks, unscheduledTasks, recurringTasks, goals, projects, isVisibleForUser });
+
+  // WebDAV intent transport — both hooks no-op until configured via intent settings (PR #11).
+  useIntentPoller({
+    tasks, unscheduledTasks, recurringTasks, recycleBin, projects,
+    setTasks, setUnscheduledTasks, setRecurringTasks,
+    goals, addGoal, updateGoal, deleteGoal,
+    navigate: tab => {
+      // TABS values: 'glance' | 'timeline' | 'inbox' | 'goals' | 'settings'
+      // mobileActiveTab values: 'dayglance' | 'timeline' | 'inbox' | 'goals' | 'settings'
+      const mobileTab = tab === 'glance' ? 'dayglance' : tab;
+      setMobileActiveTab(mobileTab);
+      if (tab === 'glance' || tab === 'inbox') setTabletActiveTab(tab === 'glance' ? 'glance' : 'inbox');
+    },
+  });
+  // GLANCEvault DB intents transport — receive poller mounted alongside the
+  // WebDAV poller; no-ops unless DB intents is enabled (its own flag + an
+  // inherited vault connection). Same context shape as useIntentPoller.
+  const dbIntentContext = {
+    tasks, unscheduledTasks, recurringTasks, recycleBin, projects,
+    setTasks, setUnscheduledTasks, setRecurringTasks,
+    goals, addGoal, updateGoal, deleteGoal,
+    navigate: tab => {
+      const mobileTab = tab === 'glance' ? 'dayglance' : tab;
+      setMobileActiveTab(mobileTab);
+      if (tab === 'glance' || tab === 'inbox') setTabletActiveTab(tab === 'glance' ? 'glance' : 'inbox');
+    },
+  };
+  // ensureKey self-heals the vault INTENTS root key before each inbound drain: it
+  // lives in an origin-partitioned IndexedDB slot (vault-root-key), so the
+  // file://→app:// origin switch left the app:// store empty and inbound intents
+  // threw KeyUnavailableError. Best-effort/idempotent (no-op once cached). Stable
+  // ref so the poller effect isn't re-run.
+  const ensureVaultIntentsKeyCb = useCallback(() => ensureVaultIntentsKeyReady(), []);
+  useDbIntentPoller(dbIntentContext, { ensureKey: ensureVaultIntentsKeyCb });
+  // Direct Access intents (docs/direct-access-sync.md, Phase 7): the event-set
+  // file in the connected folder, polled on the snapshot cadence; inert unless
+  // its own opt-in is on. Same context shape.
+  // A sealed intent in the folder this device has no key for raises the same
+  // passphrase prompt the folder's sync file does (directAccessKeyWanted).
+  useDirectAccessIntents(dbIntentContext, {
+    onKeyNeeded: () => {
+      if (syncKeyReadyRef.current === null) return;
+      setDirectAccessKeyWanted(true);
+      setSyncKeyReady(false);
+    },
+  });
+  // Fresh handle on the intents drain context for the SSE push client (below),
+  // which triggers the SAME drain outside the poll cadence.
+  const dbIntentContextRef = useRef(dbIntentContext);
+  dbIntentContextRef.current = dbIntentContext;
+
+  // GLANCEvault SSE push — instant drain on a server nudge, ADDED on top of the
+  // permanent poll backstops (never replacing them). Opens only when vault sync
+  // is enabled and the app is active. Transport per platform: web/Electron stream
+  // via direct fetch; Android (and later iOS) via a NATIVE reader that pushes
+  // frames through the bridge (native-bridge); an older native shell without the
+  // reader degrades to polling. Nudges trigger the EXISTING drains: dbSyncCycle for
+  // sync, drainDbIntents for intents. See useVaultEventStream / vaultEventStream.
+  // Filled after useObsidianSync mounts below (it needs the task state this
+  // section precedes); the SSE hook reads it per nudge via the callback, so
+  // the ordering costs nothing. All pacing — the observation probe, the min
+  // gap, the plugin-authority gate — lives in the callee.
+  const obsidianSseNudgeRef = useRef(null);
+  const bridgeCreatesNudgeRef = useRef(null);
+  useVaultEventStream({
+    dataLoaded,
+    drainSync: useCallback(() => {
+      rosterEngineRef.current?.dbSyncCycle?.().catch(() => { /* surfaced via onError */ });
+      return dbEngineRef.current?.dbSyncCycle?.();
+    }, []),
+    // Ensure the vault intents key before the SSE-triggered inbound drain too, so a
+    // nudge that arrives before the poller's first drain still decrypts.
+    drainIntents: useCallback(async () => {
+      await ensureVaultIntentsKeyReady();
+      return drainDbIntents(dbIntentContextRef.current);
+    }, []),
+    // Phase 7 groundwork: the same nudge also wakes the Obsidian observation
+    // cycle — bridge rows advance the same account seq, so a plugin-observed
+    // vault edit reaches dayGLANCE in seconds instead of waiting out the
+    // 5-minute poll. See nudgeObsidianObservations in useObsidianSync.
+    // The same bridge-namespace nudge wakes the consumer of tasks added from
+    // Obsidian (useBridgeTaskCreates), which runs on every paired device,
+    // folder or not, with its own pacing.
+    drainObsidian: useCallback(() => {
+      obsidianSseNudgeRef.current?.();
+      bridgeCreatesNudgeRef.current?.();
+    }, []),
+  });
+  // Proactively (re-)derive the GLANCEvault INTENTS root key the moment sync is
+  // established with the passphrase in memory — the same trigger that re-derives
+  // the DB sync key. Closes the file://→app:// migration gap: the app:// origin's
+  // IndexedDB starts empty, so the SYNC key re-derived (restoreDbRootKey) but
+  // nothing re-derived the vault-intents key, and inbound intents threw
+  // KeyUnavailableError. Idempotent + best-effort; no-op without a vault connection
+  // or once the key is cached. (The passphrase is in memory right after the unlock
+  // modal, which is exactly when syncKeyReady flips true on a fresh/wiped store.)
+  useEffect(() => {
+    if (isTrayMode || !dataLoaded || !syncKeyReady) return;
+    if (!getDbIntentsConnection()) return;
+    ensureVaultIntentsKeyReady();
+  }, [dataLoaded, syncKeyReady]);
+
+  // Guard the intent emitters against sync/remote-apply-driven state changes: a
+  // setGoals/setTasks coming from applyEngineData (or any merge apply) must not
+  // echo an outbound intent, mirroring how the cloud-upload effect bails on
+  // suppressCloudUploadRef. applyingRemoteDataRef covers the whole apply window
+  // (cleared on a 500ms timer, never mid-commit); suppressCloudUploadRef is
+  // included as the same belt the push side uses.
+  const isRemoteApply = () => applyingRemoteDataRef.current || suppressCloudUploadRef.current;
+  useNotifyEmitter({ tasks, unscheduledTasks, isRemoteApply });
+  useGoalNotifyEmitter({ goals, isRemoteApply });
+  // Durable outbox background drain: flush queued intents on mount (catches
+  // anything held from a previous session), on focus, and on the poll cadence.
+  useOutboxFlush();
+
+  // Android intent transport: picks up pending intents on visibilitychange and calls handleIntent.
+  // The launcher heartbeat (utils/launcherHeartbeat.js): when the app last
+  // looked, and when a sync tier last completed. Read from the engines, so a
+  // disabled tier contributes nothing and a stale stamp cannot pose as fresh.
+  const touchLauncherHeartbeatRef = useRef(null);
+  const touchLauncherHeartbeat = useCallback(() => {
+    if (!isNativeAndroid()) return;
+    const fileTier = cloudSyncConfig?.enabled ? cloudSyncEngineRef.current?.getLastSynced?.() : null;
+    const dbTier = dbEngineRef.current?.getLastSynced?.() ?? null;
+    nativeTouchLauncherHeartbeat({ checkedAt: Date.now(), syncedAt: latestSyncedAt(fileTier, dbTier) });
+  }, [cloudSyncConfig?.enabled]);
+  touchLauncherHeartbeatRef.current = touchLauncherHeartbeat;
+  // When this device first ran the app (utils/launcherPromo.js): Settings'
+  // GLANCElauncher card waits a few days of use from here. The headless root
+  // does not stamp it: a headless run is not the user using the app.
+  useEffect(() => { if (isNativeAndroid()) recordLauncherPromoFirstSeen(); }, []);
+  // One full pass of every configured tier, awaited, for the launcher's REFRESH.
+  // One tier after the other (the headless root does the same, and says why).
+  // Says when no cycle completed (launcherRefreshCycle.js), so the launcher
+  // never logs a skipped cycle as `ran`.
+  const runLauncherSyncCycle = useCallback(() => runLauncherRefreshCycle({
+    file: cloudSyncConfig?.enabled ? cloudSyncEngineRef.current : null,
+    vault: dbEngineRef.current,
+  }), [cloudSyncConfig?.enabled]);
+
+  // Bumped once the launcher's writes are handled AND in the ledger, so the
+  // launcher snapshot is pushed again with their ids (it holds while they are
+  // in flight; intents/useAndroidIntentBridge.js says why).
+  const [launcherWritesTick, setLauncherWritesTick] = useState(0);
+  useAndroidIntentBridge({
+    onLauncherWritesSettled: () => setLauncherWritesTick(t => t + 1),
+    // Nothing drains before the data has loaded: a write handled against the
+    // empty initial lists is lost (intents/useAndroidIntentBridge.js).
+    ready: dataLoaded,
+    tasks, unscheduledTasks, recurringTasks, projects,
+    setTasks, setUnscheduledTasks, setRecurringTasks,
+    goals, addGoal, updateGoal, deleteGoal,
+    // The launcher's MOVE, RESIZE and TOGGLE_ROUTINE (intents/launcherWrites.js)
+    // read today's routines for their guards and toggle a completion.
+    todayRoutines, routinesDate, routineCompletions, routinesEnabled, toggleRoutineCompletion,
+    // REFRESH runs the tiers and re-stamps the heartbeat.
+    runSyncCycle: runLauncherSyncCycle, touchLauncherHeartbeat,
+    navigate: tab => {
+      const mobileTab = tab === 'glance' ? 'dayglance' : tab;
+      setMobileActiveTab(mobileTab);
+      if (tab === 'glance' || tab === 'inbox') setTabletActiveTab(tab === 'glance' ? 'glance' : 'inbox');
+    },
+  });
+
+  const {
+    todayTasks,
+    allTags,
+    filterableTags,
+    incompleteTodayTasks,
+    filterByTags,
+    filterForCalendar,
+    liveHiddenProjects,
+    filteredUnscheduledTasks,
+    filteredTodayTasks,
+    liveInboxTagFilter,
+    liveInboxProjectFilter,
+    knownProjectIds,
+  } = useComputedViews({
+    tasks,
+    unscheduledTasks,
+    recurringTasks,
+    selectedDate,
+    selectedTags,
+    hiddenProjects,
+    inboxPriorityFilter,
+    hideCompletedInbox,
+    hideProjectTasksInbox,
+    hideStandaloneTasksInbox,
+    inboxTagFilter,
+    inboxProjectFilter,
+    inboxSort,
+    projects,
+    goalsProjectsEnabled,
+    isVisibleForUser,
+    dataLoaded,
+  });
+  const { taskWidths, setTaskRef, getConflictingTasks, calculateConflictPosition, wouldExceedMaxColumns } = useTaskDerived({
+    tasks,
+    recurringTasks,
+    visibleDays,
+    mobileActiveTab,
+  });
+  // Per-day START/STOP timeline markers (sticky-forward, device-local) — the
+  // summary strip measures unblocked time against them and the grids render
+  // them as marker lines. See src/hooks/useDayWindows.js.
+  const {
+    dayWindows, dayWindowsRef, getDayWindow, setDayWindow, clearDayWindow, applyRemoteDayWindows,
+  } = useDayWindows();
+  // Day-window menu visibility lives here (not in SummaryStrip) so the START/
+  // END marker chips on the grid can open the same popover the strip owns.
+  const [dayWindowMenuOpen, setDayWindowMenuOpen] = useState(false);
+
+  const { pendingPriorities, cyclePriority, getDeadlineTasksForDate } = useDeadlinePriority({
+    unscheduledTasks,
+    setUnscheduledTasks,
+    pushUndo,
+    playUISound,
+    onboardingProgress,
+    setOnboardingProgress,
+    isVisibleForUser,
+  });
+  const { conflicts, checkConflicts } = useConflictDetection({
+    tasks,
+    recurringTasks,
+    selectedDate,
+    dataLoaded,
+  });
+  const {
+    newTask, setNewTask,
+    showNewTaskDeadlinePicker, setShowNewTaskDeadlinePicker,
+    suggestions, setSuggestions,
+    selectedSuggestionIndex, setSelectedSuggestionIndex,
+    showSuggestions, setShowSuggestions,
+    suggestionContext, setSuggestionContext,
+    newTaskInputRef,
+    buildSuggestions,
+    handleNewTaskInputChange,
+    handleNewTaskInputKeyDown,
+    applySuggestionForNewTask,
+    dismissNlChip,
+    editNewTaskTitle,
+    switchFollowUpDestination,
+  } = useNewTaskInput({ allTags, showAddTask, t, language: i18n.resolvedLanguage || i18n.language, use24HourClock, isEditing: !!(mobileEditingTask || mobileEditingNativeEvent) });
+
+  // Show all 24 hours (full day) - scrollable
+  const hours = Array.from({ length: 24 }, (_, i) => i);
+  const firstHour = 0; // Always start at midnight for positioning
+  const colors = TASK_COLORS;
+
+  // Try to lock orientation to portrait on phones (works for installed PWAs)
+  useEffect(() => {
+    if (isPhone && screen.orientation?.lock) {
+      screen.orientation.lock('portrait').catch(() => {});
+    }
+  }, [isPhone]);
+
+  // Newer versions: the in-app updater in the desktop builds that have one,
+  // the release notice everywhere else (useAppUpdates.js).
+  const desktopUpdater = useAppUpdates({ isTrayMode, updateDismissedVersion, setUpdateInfo });
+
+  // Track mouse vs keyboard input to suppress focus rings after mouse clicks
+  useEffect(() => {
+    const onPointerDown = () => document.body.classList.add('using-pointer');
+    const onKeyDown = (e) => {
+      if (e.key === 'Tab') document.body.classList.remove('using-pointer');
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, []);
+
+  // Clear swipe-scheduling ref if add-task modal was dismissed without submitting
+  useEffect(() => {
+    if (!showAddTask) {
+      swipeSchedulingInboxTaskId.current = null;
+    }
+    // swipeSchedulingInboxTaskId is a stable ref from useDragDrop, which is
+    // declared later in this component. Listing it here would evaluate the ref
+    // in its temporal dead zone on first render and crash. The body only reads
+    // it after commit, so keying on showAddTask alone is correct.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showAddTask]);
+
+  // Extract partial tag being typed at cursor position
+  // Format time for display (respects 12h/24h setting)
+  const formatTime = (timeStr) => {
+    if (!timeStr) return '';
+    if (use24HourClock) return timeStr;
+    const [hours, minutes] = timeStr.split(':').map(Number);
+    const displayHour = hours === 0 ? 12 : hours > 12 ? hours - 12 : hours;
+    const ampm = hours >= 12 ? 'PM' : 'AM';
+    return `${displayHour}:${minutes.toString().padStart(2, '0')}\u00A0${ampm}`;
+  };
+
+  useLocalStoragePersist({
+    minimizedSections,
+    use24HourClock,
+    inboxPriorityFilter,
+    hideCompletedInbox,
+    hideProjectTasksInbox,
+    hideStandaloneTasksInbox,
+    inboxTagFilter,
+    inboxProjectFilter,
+    inboxSort,
+    priorityPromptDismissed,
+    sectionInfoDismissed, skipOnboardingPersist,
+    dailyNotes, suppressCloudUploadRef, cloudSyncConfig, cloudSyncInitialDoneRef,
+    dailyNoteTemplate,
+    calendarUrlAuth,
+    autoBackupConfig,
+    calendarFilter,
+  });
+
+  const { loadData, saveData, stampTaskTimestamps } = useDataPersistence({
+    // setters for loadData
+    setTasks, setUnscheduledTasks, setRecycleBin, setRecurringTasks,
+    setDarkMode, setSyncUrl, setTaskCalendarUrl, setCompletedTaskUids,
+    setDailyNotes, setRoutineDefinitions, setTodayRoutines, setRoutinesDate,
+    setRemovedTodayRoutineIds, setHabits, setHabitLogs, setHabitsEnabled,
+    setRoutinesEnabled, setGoals, setProjects, setAreas, setGoalsProjectsEnabled, setDataLoaded,
+    setUnscheduledOrderTimestamp,
+    // values for saveData
+    tasks, unscheduledTasks, recycleBin, recurringTasks, todayRoutines: allTodayRoutines,
+    darkMode, syncUrl, taskCalendarUrl, syncRetentionDays, completedTaskUids,
+    routineDefinitions, routinesDate, removedTodayRoutineIds,
+    habits, habitLogs, habitsEnabled, routinesEnabled, gtdFrames, frameSets,
+    goals, projects, areas, goalsProjectsEnabled,
+    unscheduledOrderTimestamp,
+    cloudSyncConfig, cloudSyncInitialDoneRef, suppressTimestampRef,
+    setUndoToast, t,
+    isRemoteApply,
+  });
+
+  // Set below once useFolderBackup is instantiated (it needs
+  // buildAutoBackupPayload, which is declared further down). Effects only run
+  // after the full render pass, so the ref is populated before first use.
+  const folderBackupWriteRef = useRef(null);
+
+  useSaveOnChange({
+    // Piggyback the folder-backup write-through on the same debounce-free save
+    // pass that persists to localStorage: after saveData() the storage is
+    // fresh, which is exactly what buildAutoBackupPayload reads.
+    saveData: () => { saveData(); folderBackupWriteRef.current?.(); },
+    checkConflicts,
+    dataLoaded,
+    suppressClearPendingRef, suppressCloudUploadRef, suppressTimestampRef,
+    tasks, unscheduledTasks, recycleBin, taskCalendarUrl, syncUrl, syncRetentionDays,
+    completedTaskUids, recurringTasks, routineDefinitions, todayRoutines: allTodayRoutines, routinesDate,
+    removedTodayRoutineIds, habits, habitLogs, habitsEnabled, routinesEnabled, gtdFrames, frameSets,
+    goals, projects, areas, goalsProjectsEnabled,
+    dailyNotes, users, routineCompletions, multiUserEnabled,
+  });
+
+  // View preferences aren't part of the useSaveOnChange data slices, so
+  // changing one alone would never reach the folder backup — the Getting
+  // Started checklist would reappear every session on wipe-on-exit machines,
+  // and the inbox filter bar would come back reset from any restore that
+  // followed a filter-only session. Their own effects (useOnboarding,
+  // useLocalStoragePersist) persist to localStorage in the same commit, well
+  // before the debounced write builds its payload, so a nudge here is enough.
+  useEffect(() => {
+    if (!dataLoaded) return;
+    folderBackupWriteRef.current?.();
+  }, [
+    dataLoaded, gettingStartedDismissed, onboardingProgress,
+    inboxPriorityFilter, inboxTagFilter, inboxProjectFilter, inboxSort,
+    hideCompletedInbox, hideProjectTasksInbox, hideStandaloneTasksInbox,
+    priorityPromptDismissed, sectionInfoDismissed, storageWarnDismissed,
+  ]);
+
+  const { timelineScrolledAway, setTimelineScrolledAway, scrollToCurrentHour, scrollToHour } = useTimelineScroll({
+    calendarRef, timeGridRef,
+    selectedDate,
+    isMobile, isTablet,
+    mobileActiveTab,
+    mobileViewMode, tabletListView, tabletJoboView,
+    viewMode: effectiveViewMode,
+  });
+
+  // Close month view when clicking outside
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      if (showMonthView && !e.target.closest('.month-view-container') && !e.target.closest('.month-view-toggle')) {
+        setShowMonthView(false);
+      }
+    };
+
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('touchstart', handleClickOutside);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('touchstart', handleClickOutside);
+    };
+  }, [showMonthView]);
+
+  // Close task menus when clicking outside
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      if (expandedTaskMenu && !e.target.closest('.task-menu-container')) {
+        setExpandedTaskMenu(null);
+      }
+      if (showColorPicker && !e.target.closest('.color-picker-container')) {
+        setShowColorPicker(null);
+      }
+      if (showDeadlinePicker && !e.target.closest('.deadline-picker-container')) {
+        setShowDeadlinePicker(null);
+      }
+      if (expandedNotesTaskId && !e.target.closest('.notes-panel-container') && !e.target.closest('.notes-toggle-button')) {
+        setExpandedNotesTaskId(null);
+      }
+      if (routineDurationEditId && !e.target.closest('.routine-duration-edit')) {
+        setRoutineDurationEditId(null);
+      }
+    };
+
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('touchstart', handleClickOutside);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('touchstart', handleClickOutside);
+    };
+  }, [expandedTaskMenu, showColorPicker, showDeadlinePicker, expandedNotesTaskId, routineDurationEditId, setRoutineDurationEditId]);
+
+
+  // Close habit day popup on ESC
+  useEffect(() => {
+    if (!habitDayPopup) return;
+    const handleKeyDown = (e) => { if (e.key === 'Escape') { e.preventDefault(); setHabitDayPopup(null); } };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [habitDayPopup, setHabitDayPopup]);
+
+  // Close notes panel on ESC
+  useEffect(() => {
+    if (!expandedNotesTaskId) return;
+
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setExpandedNotesTaskId(null);
+      }
+    };
+
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [expandedNotesTaskId]);
+
+  // The tray popup reads day-planner-darkmode on mount and derives every one of
+  // its colour classes from it, so a theme change has to invalidate its snapshot
+  // or the popup stays light while the app is dark. Persisted here rather than
+  // in useLocalStoragePersist, hence the nudge lives here too.
+  useNotifyTrayOnChange(darkMode);
+
+  // Persist darkMode to localStorage and update theme-color meta tag
+  useEffect(() => {
+    writeItem('day-planner-darkmode', JSON.stringify(darkMode));
+    document.documentElement.classList.toggle('dark', darkMode);
+    document.documentElement.style.colorScheme = darkMode ? 'dark' : 'light';
+    document.documentElement.style.backgroundColor = darkMode ? '#1f2937' : '#ffffff';
+    // Electron: report the theme so the next launch's window surface is created
+    // in the matching color instead of flashing the default white.
+    window.electronAPI?.setWindowTheme?.(darkMode);
+    const themeColorMeta = document.querySelector('meta[name="theme-color"]');
+    if (themeColorMeta) themeColorMeta.setAttribute('content', darkMode ? '#1f2937' : '#ffffff');
+    // Sync status-bar icon colour with the app's own theme.  The app has its own
+    // dark-mode toggle independent of the OS appearance setting, so the native
+    // side can't reliably read the system uiMode/trait — it has to be told.
+    if (isNativeApp()) window.DayGlanceNative?.setStatusBarAppearance?.(darkMode);
+  }, [darkMode]);
+
+  useEffect(() => {
+    writeItem('day-planner-view-mode', JSON.stringify(viewMode));
+  }, [viewMode]);
+
+  useEffect(() => {
+    writeItem('day-planner-default-view', JSON.stringify(defaultView));
+  }, [defaultView]);
+
+  useEffect(() => {
+    writeItem('day-planner-hidden-views', JSON.stringify(storedHiddenViews));
+  }, [storedHiddenViews]);
+
+  useEffect(() => {
+    writeItem('day-planner-day-view-mode', JSON.stringify(dayViewMode));
+  }, [dayViewMode]);
+  useEffect(() => {
+    writeItem('day-planner-week-view-mode', JSON.stringify(weekViewMode));
+  }, [weekViewMode]);
+  // mobileViewMode is deliberately NOT persisted — the session opens in
+  // mobileDefaultView (settings picker) and header toggling is ephemeral.
+  useEffect(() => {
+    if (listEndOfDayTime === null) {
+      localStorage.removeItem('day-planner-list-end-of-day');
+    } else {
+      writeItem('day-planner-list-end-of-day', listEndOfDayTime);
+    }
+  }, [listEndOfDayTime]);
+  useEffect(() => {
+    writeItem('day-planner-glance-page', String(glancePage));
+  }, [glancePage]);
+
+  // Clear any stale history state left from a previous session so Android back
+  // button interception works correctly from the first navigation.
+  useEffect(() => {
+    window.history.replaceState(null, '');
+  }, []);
+
+  // Best-effort request for persistent storage on startup.
+  // Keeps IndexedDB / Cache Storage alive even when the browser is under quota pressure.
+  // No-op in the native shells: WebView storage lives in the app's private data
+  // directory and isn't subject to browser quota eviction.
+  useEffect(() => { if (!isNativeApp()) navigator.storage?.persist?.(); }, []);
+
+  // Refresh persisted status each time the ? modal opens. Skipped in the native
+  // shells, where the "data may be cleared" warning doesn't apply — leaving
+  // storagePersisted null keeps the banner hidden.
+  useEffect(() => {
+    if (showHelpModal && !isNativeApp()) navigator.storage?.persisted?.().then(p => setStoragePersisted(p));
+  }, [showHelpModal]);
+
+  // Lock body/html scrolling to prevent scroll chaining (all devices incl. desktop PWA)
+  useEffect(() => {
+    document.documentElement.style.overflow = 'hidden';
+    document.documentElement.style.height = '100dvh';
+    document.body.style.overflow = 'hidden';
+    document.body.style.height = '100dvh';
+    return () => {
+      document.documentElement.style.overflow = '';
+      document.documentElement.style.height = '';
+      document.body.style.overflow = '';
+      document.body.style.height = '';
+    };
+  }, []);
+
+
+  // Android back button: navigate from settings sub-screen back to main settings
+  useEffect(() => {
+    if (!isMobile) return;
+    if (mobileSettingsView !== 'main') {
+      window.history.pushState({ settingsSubView: true }, '');
+      const onPopState = (e) => {
+        if (e.state?.settingsSubView || mobileSettingsView !== 'main') {
+          setMobileSettingsView('main');
+        }
+      };
+      window.addEventListener('popstate', onPopState);
+      return () => window.removeEventListener('popstate', onPopState);
+    }
+  }, [mobileSettingsView, isMobile]);
+
+  // Redirect away from routines tab if routines are disabled
+  useEffect(() => {
+    if (!routinesEnabled && mobileActiveTab === 'routines') {
+      handleRoutinesDone();
+      setMobileActiveTab('dayglance');
+    }
+  }, [routinesEnabled, mobileActiveTab, handleRoutinesDone, setMobileActiveTab]);
+
+  // Android back button: navigate to dayglance tab from other screens
+  useMobileTabBack({ isMobile, mobileActiveTab, mobileSettingsView, setMobileActiveTab });
+
+
+  // Track for onboarding when sync is set up
+  useEffect(() => {
+    if (!onboardingProgress.hasSetupSync && (syncUrl.trim() || taskCalendarUrl.trim() || hasActiveIcsCalendars(icsCalendars))) {
+      setOnboardingProgress(prev => ({ ...prev, hasSetupSync: true }));
+    }
+  }, [syncUrl, taskCalendarUrl, icsCalendars, onboardingProgress.hasSetupSync, setOnboardingProgress]);
+
+  useEffect(() => {
+    // Tick every 15s for responsive reminders; firedRemindersRef prevents duplicates
+    const interval = setInterval(() => {
+      setCurrentTime(new Date());
+    }, 15000);
+    return () => clearInterval(interval);
+  }, []);
+
+  // Catch up on missed reminders and sync when tab becomes visible
+  useEffect(() => {
+    if (isTrayMode) return;
+    // Release sync guards that a backgrounded app can strand. iOS (and any OS
+    // that suspends a tab) freezes the setTimeout that normally clears the
+    // suppress flags, and can tear down an in-flight sync's network promise so
+    // its finally never runs — leaving suppressCloudUploadRef stuck (uploads
+    // silently blocked, App.jsx:1667) or the iCloud mutex held (sync skipped,
+    // App.jsx:1801) until a manual force-quit. On resume, any prior cycle is
+    // dead, so clear those guards before re-kicking sync. Clearing is safe: the
+    // worst case is one redundant upload of current state, which the merge
+    // engine is idempotent to. The iCloud mutex is only released if it's been
+    // held long enough to be certainly stale (not a cycle that's actually live).
+    const STALE_ICLOUD_LOCK_MS = 30 * 1000;
+    const clearStrandedSyncGuards = () => {
+      suppressCloudUploadRef.current = false;
+      suppressTimestampRef.current = false;
+      suppressClearPendingRef.current = false;
+      if (cloudSyncInProgressRef.current &&
+          Date.now() - snapshotSyncStartedAtRef.current > STALE_ICLOUD_LOCK_MS) {
+        cloudSyncInProgressRef.current = false;
+      }
+    };
+    const handleVisibility = () => {
+      // iOS uses the dayglanceForeground custom event instead (see below) to
+      // avoid a double-sync from both the native visibilitychange and our Swift dispatch.
+      if (!document.hidden && !window.DayGlanceIOS) {
+        clearStrandedSyncGuards();
+        setCurrentTime(new Date());
+        touchLauncherHeartbeatRef.current?.();
+        // Direct engine.download() bypasses the poll's backoff check so a
+        // user returning to the app gets a prompt retry even mid-backoff.
+        cloudSyncDownloadRef.current?.();
+        // Defer the blocking Health Connect bridge calls (up to 7 × N synchronous
+        // @JavascriptInterface calls) to after the next paint so the JS thread isn't
+        // blocked mid-render, which shows as a brief blank screen on app resume.
+        requestAnimationFrame(() => setTimeout(() => {
+          refreshHealthPermsRef.current?.();
+          syncHealthConnectHabitsRef.current?.();
+        }, 0));
+      }
+    };
+    // Native iOS fires a custom event to bypass the document.hidden timing gap
+    // that occurs when scenePhase fires before WKWebView updates visibility state.
+    const handleNativeForeground = () => {
+      clearStrandedSyncGuards();
+      setCurrentTime(new Date());
+      // The snapshot transports run first (fast local file I/O; they share a
+      // mutex, so the second retries two seconds later if the first is still
+      // running), then WebDAV (network). engine.download() bypasses its own
+      // backoff for these foreground kicks.
+      iCloudSync.runSync();
+      directAccessSync.runSync();
+      cloudSyncDownloadRef.current?.();
+      requestAnimationFrame(() => setTimeout(() => {
+        refreshHealthPermsRef.current?.();
+        syncHealthConnectHabitsRef.current?.();
+      }, 0));
+      // Phase 10/11 — drain pending actions written by native extensions while
+      // the app was backgrounded (widget intents, quick actions, deep links,
+      // Spotlight taps, share extension).
+      // Delay 200 ms: on warm launch, scenePhase.active fires before the system
+      // calls performActionFor(shortcutItem:) or continue(userActivity:), so
+      // polling immediately would always return null.
+      setTimeout(() => {
+        // The same drain Android and the cold start use: it is reassigned
+        // every render, so a link here runs the CURRENT handlers. This
+        // listener is registered once, and an inline copy of the switch in it
+        // closed over the first render (toggleComplete saw no tasks, so a
+        // widget Done skipped the task-calendar writeback) and knew only the
+        // routes that existed when it was written.
+        drainPendingDeepLinkRef.current?.();
+        if (window.DayGlanceNative?.getPendingShortcutAction) {
+          const rawAction = window.DayGlanceNative.getPendingShortcutAction();
+          if (rawAction && rawAction !== 'null') {
+            const action = rawAction.replace(/^"|"$/g, '');
+            if (action === 'com.dayglance.newScheduledTask') openNewTaskFormRef.current?.();
+            else if (action === 'com.dayglance.newInboxTask') openNewInboxTaskRef.current?.();
+            else if (action === 'com.dayglance.startFocus') enterFocusModeRef.current?.();
+            else if (action === 'com.dayglance.voiceInput') {
+              voiceAutoStartRef.current = true;
+              setShowVoiceInput(true);
+            }
+          }
+        }
+        // iOS Control Center controls write a pending action to the App Group
+        // (see ControlWidgets.swift); drain it the same way as quick actions.
+        const widgetAction = nativeGetWidgetPendingAction();
+        if (widgetAction?.action) {
+          const wa = widgetAction.action;
+          if (wa === 'newScheduledTask') openNewTaskFormRef.current?.();
+          else if (wa === 'newInboxTask') openNewInboxTaskRef.current?.();
+          else if (wa === 'voiceInput') {
+            voiceAutoStartRef.current = true;
+            setShowVoiceInput(true);
+          }
+          else if (wa === 'startFocus') enterFocusModeRef.current?.();
+          else if (wa === 'completeTask' && widgetAction.taskId) completeFromWidgetRef.current?.(widgetAction.taskId);
+        }
+      }, 200);
+      if (window.DayGlanceNative?.getShareExtensionPending) {
+        const raw = window.DayGlanceNative.getShareExtensionPending();
+        let items = null;
+        try {
+          items = JSON.parse(raw);
+        } catch (err) {
+          // The native side has already cleared the queue by this point, so a parse
+          // failure loses the batch. Never swallow it silently — that hid a bug where
+          // shared text containing a newline produced invalid JSON and every queued
+          // share disappeared without a trace.
+          console.error('[share] could not parse pending shares; batch lost:', err, raw);
+        }
+        // Queued, one surface at a time (hooks/useSharedText.js): opening them in a
+        // loop would just overwrite state and only the last share would survive.
+        if (Array.isArray(items) && items.length > 0) sharedText.receive(items);
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    document.addEventListener('dayglanceForeground', handleNativeForeground);
+    window.addEventListener('focus', handleVisibility);
+    // Called by MainActivity's ActivityResultLauncher when the HC dialog completes.
+    // Provides a reliable refresh path independent of visibilitychange timing.
+    window.__onHealthPermResult = () => {
+      requestAnimationFrame(() => setTimeout(() => {
+        refreshHealthPermsRef.current?.();
+        syncHealthConnectHabitsRef.current?.();
+      }, 0));
+    };
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibility);
+      document.removeEventListener('dayglanceForeground', handleNativeForeground);
+      window.removeEventListener('focus', handleVisibility);
+      delete window.__onHealthPermResult;
+    };
+    // Mount-once: binds global foreground/visibility listeners a single time.
+    // Refs and setters are stable; selectedDate is read inside a handler and is
+    // intentionally not a dep so the listeners aren't re-bound on every date change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Auto-refresh the page shortly after midnight to reset the timeline to the
+  // new day. The offset (00:00:30, not 00:00:01) is deliberate: it lets the
+  // 15s clock tick fire and the in-app routine rollover (useRoutines) complete
+  // and sync BEFORE the reload, instead of racing it. See utils/midnightRefresh.js.
+  // The view on screen rides across it (rememberViewsForMidnight), so a
+  // view left open overnight is still open on the new day.
+  const viewsOnScreenRef = useRef(null);
+  viewsOnScreenRef.current = { desktop: viewMode, mobile: mobileViewMode };
+  useEffect(() => {
+    // Read by the view state initialisers above; spent once the start has them.
+    clearMidnightViews();
+    if (isTrayMode) return;
+    const midnightTimer = setTimeout(() => {
+      rememberViewsForMidnight(viewsOnScreenRef.current);
+      window.location.reload();
+    }, msUntilMidnightRefresh());
+    return () => clearTimeout(midnightTimer);
+  }, []);
+
+  // Cleanup expired single-day frames (older than 7 days). Keyed on gtdFrames so it
+  // also cleans frames that arrive via sync; it self-limits (once the expired ones
+  // are gone a re-run finds nothing and returns).
+  useEffect(() => {
+    const sevenDaysAgo = new Date();
+    sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
+    const cutoff = dateToString(sevenDaysAgo);
+    const { kept, removed } = partitionExpiredSingleDayFrames(gtdFrames, cutoff);
+    if (!removed.length) return;
+    setGtdFrames(kept);
+    // Tombstone the removed frames (like deleteFrame) so cloud sync doesn't
+    // resurrect them from another device or a stale sync file. Without this the
+    // expired frame was only dropped from local state while a live copy survived
+    // elsewhere → it came back on the next sync → delete↔re-create every app open.
+    const tombstones = JSON.parse(localStorage.getItem('day-planner-deleted-frame-ids') || '{}');
+    const now = new Date().toISOString();
+    for (const f of removed) tombstones[String(f.id)] = now;
+    writeItem('day-planner-deleted-frame-ids', JSON.stringify(tombstones));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gtdFrames]);
+
+  // Auto-sync calendars on mount and then every 15 minutes when URLs are configured.
+  // On native apps, only the task calendar matters — calendar events come from the native bridge.
+  // The immediate sync on mount ensures stale events are cleared whenever the app opens,
+  // not just after 15 minutes (which is longer than most PWA sessions).
+  // Maintain this device's own per-user calendar entry (multi-user, post-migration).
+  // Done in an EFFECT rather than in buildSyncPayload so it only ever reads FLUSHED
+  // state: a payload built mid-migration (from the engine's render-time closure)
+  // must never seed the pre-clear, possibly-leaked URL into our own syncId entry.
+  // Declared before the migration and sync-trigger effects so that on the migration
+  // commit it runs first and skips (flag not yet set), then re-runs next render with
+  // the cleared URL. Content-compared so updatedAt only advances on a real change
+  // (and not during remote apply, when the applied value already matches).
+  // Gated on dataLoaded: syncUrl/taskCalendarUrl state loads asynchronously in
+  // loadData(), so a pre-load run would see '' and rewrite this device's entry
+  // (then rewrite it again post-load) — each write restamps updatedAt, letting
+  // this device's possibly-stale calendar list win whole-entry LWW against a
+  // genuinely newer entry from another device. That was exactly the reported
+  // "second calendar silently dropped": the machine that DIDN'T add the
+  // calendar restamped its old list as newest on every launch.
+  useEffect(() => {
+    if (!dataLoaded || !multiUserEnabled || !meUserSyncId) return;
+    if (localStorage.getItem('day-planner-calendar-per-user-migrated') !== 'true') return;
+    const encrypted = !!(cloudSyncConfig?.encryptionEnabled || isVaultEnabled());
+    const includeAuth = syncCalendarCreds && encrypted && taskCalendarAuth
+      && (taskCalendarAuth.username || taskCalendarAuth.appPassword);
+    // Additional calendars ride per-user too; their credentials only when the
+    // creds toggle is on AND the payload is encrypted (same rule as auth).
+    const includeCalCreds = syncCalendarCreds && encrypted;
+    const desired = {
+      syncUrl,
+      taskCalendarUrl,
+      icsCalendars: injectPrimaryStub(
+        includeCalCreds ? icsCalendars : stripIcsCalendarCredentials(icsCalendars),
+        primaryCalendarMeta, !!syncUrl),
+      ...(includeAuth ? { auth: taskCalendarAuth } : {}),
+    };
+    let map = {};
+    try { map = JSON.parse(localStorage.getItem('day-planner-calendar-config-by-user') || '{}'); } catch { map = {}; }
+    // Unchanged content and fresh-device-with-empty-config both skip the write
+    // (see utils/perUserCalendarEntry.js for why either would clobber the fleet).
+    const next = nextPerUserCalendarEntry(map[meUserSyncId], desired, new Date().toISOString());
+    if (!next) return;
+    map[meUserSyncId] = next;
+    localStorage.setItem('day-planner-calendar-config-by-user', JSON.stringify(map));
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dataLoaded, multiUserEnabled, meUserSyncId, syncUrl, taskCalendarUrl, taskCalendarAuth, icsCalendars, primaryCalendarMeta, syncCalendarCreds, cloudSyncConfig?.encryptionEnabled]);
+
+  // Signature of the additional-calendar config that affects fetching — sync
+  // re-runs when a feed is added/removed/toggled or its URL changes, but not
+  // on name/color edits.
+  const icsCalendarsFetchKey = JSON.stringify(icsCalendars.map(c => [c.id, c.url, c.enabled !== false]));
+  useEffect(() => {
+    if (isTrayMode) return;
+    const hasSyncTarget = hasNativeCalendar() ? !!taskCalendarUrl : !!(syncUrl || taskCalendarUrl || hasActiveIcsCalendars(icsCalendars));
+    if (!hasSyncTarget) return;
+
+    syncAllRef.current({ silent: true });
+    const syncTimer = setInterval(() => {
+      syncAllRef.current({ silent: true });
+    }, 15 * 60 * 1000); // 15 minutes
+
+    return () => clearInterval(syncTimer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [syncUrl, taskCalendarUrl, icsCalendarsFetchKey, primaryCalendarMeta.enabled]);
+
+  // Cloud sync: one sync cycle five seconds after the data last changed, never
+  // a bare upload (hooks/useCloudSyncAfterEdit.js says why).
+  useCloudSyncAfterEdit({
+    enabled: !isTrayMode && !!cloudSyncConfig?.enabled,
+    dataLoaded, syncKeyReady, syncKeyReadyRef,
+    suppressCloudUploadRef, cloudSyncDebounceRef, cloudSyncDownloadRef,
+    changeKeys: [tasks, unscheduledTasks, recycleBin, taskCalendarUrl, completedTaskUids, recurringTasks, routineDefinitions, allTodayRoutines, routinesDate, routineCompletions, removedTodayRoutineIds, use24HourClock, habits, habitLogs, habitsEnabled, routinesEnabled, dailyNotes, dayWindows, gtdFrames, frameSets, bucketConfig, multiUserEnabled, users],
+  });
+
+  // ── GLANCEvault DB transport ─────────────────────────────────────────────
+  // Row-grained sync that runs ALONGSIDE the file-tier WebDAV engine (it shares
+  // the local data and sync passphrase but never touches the WebDAV file). Fully
+  // inert when the vault is disabled — createDbEngine returns null and nothing
+  // below runs, so file-only devices behave exactly as before. Push-on-write is
+  // handled by the 3 s debounce in dirtyTracker (wired from useSaveOnChange);
+  // onEngine below adds the cadence backstop (initial + focus + 5-min interval).
+  // See docs/glancevault-stage2.md.
+  useVaultSyncEngine({
+    callbacksRef: engineCallbacksRef,
+    engineRef: dbEngineRef,
+    dataLoaded,
+    active: !isTrayMode,
+    handlers: {
+      onStatusChange: (s) => {
+        setVaultStatus(s);
+        if (s === 'success') {
+          setVaultError(null);
+          setVaultLastSynced(dbEngineRef.current?.getLastSynced?.() || new Date().toISOString());
+        }
+      },
+      onError: (msg, code) => { setVaultError(syncErrorText(t, msg, code)); if (msg) console.warn('[dayglance] vault sync error:', code || '', msg); },
+      onRowsSkipped: (count) => {
+        setVaultSkipped(count);
+        if (count > 0) setUndoToast({ message: t('sync.form.vaultSkipped', { count }), kind: 'warning' });
+      },
+    },
+    // The app's own use of the engine: its status, the cadence and the console hooks.
+    onEngine: (engine) => {
+      setVaultLastSynced(engine.getLastSynced?.() || null);
+      const runCycle = () => engine.dbSyncCycle().catch(() => { /* surfaced via onError */ });
+      // Console maintenance hooks (2026-09-05 stray-row finding). A vault row
+      // this device no longer holds and whose seq the pull cursor has passed
+      // is unreachable by every ordinary path; these are the two ways to reach
+      // it from the developer console, documented in the companion spec.
+      //   __dayglance.purgeVaultRow('tasks:<id>')  marks the entity dirty and
+      //     runs a cycle: absent locally, it is pushed as a soft-delete (fleet-
+      //     wide, LWW against any newer copy); present locally, it is merely
+      //     re-upserted.
+      //   __dayglance.resyncVault()  clears the sync cursors and reloads, so
+      //     the next cycle full-pulls and LWW-merges; every tombstoned row the
+      //     vault still holds is then dropped AND deleted at the apply gate.
+      window.__dayglance = {
+        purgeVaultRow: (entityId) => {
+          const id = String(entityId || '');
+          if (!/^[a-zA-Z]+:.+$/.test(id)) { console.warn('[dayglance] purgeVaultRow: expected "<kind>:<id>", e.g. tasks:obsidian-dg-xxxxxxxx'); return false; }
+          engine.markDirty(id);
+          console.info('[dayglance] purgeVaultRow: marked dirty, running a sync cycle:', id);
+          runCycle();
+          return true;
+        },
+        resyncVault: () => { resetVaultSyncCursor(); window.location.reload(); },
+      };
+      runCycle(); // initial
+      const onVisible = () => { if (document.visibilityState === 'visible') runCycle(); };
+      document.addEventListener('visibilitychange', onVisible);
+      const interval = setInterval(runCycle, 5 * 60 * 1000);
+      return () => {
+        document.removeEventListener('visibilitychange', onVisible);
+        clearInterval(interval);
+        if (window.__dayglance) delete window.__dayglance;
+      };
+    },
+  });
+
+  // The household roster on GLANCEvault: the glance-users app dayGLANCE,
+  // lastGLANCE and lifeGLANCE share, so members cross apps on a vault-only
+  // account (sync/rosterVault.js). The file roads below carry the same roster.
+  useRosterVaultSync({
+    active: !isTrayMode,
+    dataLoaded,
+    users,
+    multiUserEnabled,
+    setUsers,
+    engineRef: rosterEngineRef,
+  });
+
+  // ── Config field timestamp tracking ──────────────────────────────────────
+  // Tracks when habitsEnabled/routinesEnabled/goalsProjectsEnabled/obsidianConfig
+  // last changed on this device, so mergeSyncData can do last-writer-wins instead
+  // of remote-always-wins.
+  const configTrackingActiveRef = useRef(false); // false until after initial loadData
+  // applyingRemoteDataRef is declared earlier (near the cloud-sync refs) so the
+  // intent emitters, which mount above this point, can read it as their
+  // remote-apply guard.
+  // Timestamp (ms) when the snapshot-transport mutex (iCloud, Direct Access)
+  // was taken, so a foreground resume can tell a genuinely in-flight cycle from
+  // one stranded by iOS suspending the app mid-sync (the in-flight promise
+  // never settles, so its finally never clears the lock). Used by
+  // clearStrandedSyncGuards on resume.
+  const snapshotSyncStartedAtRef  = useRef(0);
+
+  useEffect(() => {
+    if (dataLoaded) {
+      // Schedule after all current-render effects so initial setState calls
+      // from loadData() don't trigger spurious timestamp updates.
+      Promise.resolve().then(() => { configTrackingActiveRef.current = true; });
+    }
+  }, [dataLoaded]);
+
+  // dayglance:// links, both platforms: iOS stores one in the App Group
+  // (AppDelegate.pendingDeepLink), Android in SharedPreferences
+  // (MainActivity.storeDeepLink) — same quoted-string shape from the bridge.
+  // Reassigned every render, so a caller always gets current handlers.
+  const drainPendingDeepLinkRef = useRef(null);
+  // The last launcher snapshot's content fingerprint (utils/launcherSnapshot.js).
+  const lastLauncherSnapshotRef = useRef(null);
+  // A widget's Done (the Up Next widget, iOS Control Center): complete, never
+  // un-complete. The widget can be showing a task that another device or a
+  // sync has already completed; toggling would reopen it. A task not found in
+  // either list (a recurring occurrence) goes through toggleComplete as before.
+  const completeFromWidgetRef = useRef(null);
+  completeFromWidgetRef.current = (taskId) => {
+    const task = tasks.find(t => t.id === taskId) || unscheduledTasks.find(t => t.id === taskId);
+    if (task?.completed) return;
+    toggleComplete(taskId);
+  };
+  drainPendingDeepLinkRef.current = () => {
+    if (!window.DayGlanceNative?.getPendingDeepLink) return;
+    const link = decodeBridgeLink(window.DayGlanceNative.getPendingDeepLink());
+    if (link) {
+      try {
+        const url = new URL(link);
+        const action = url.pathname.replace(/^\/+/, '') || url.hostname;
+        const taskId = url.searchParams.get('id');
+        if (action === 'task' && taskId) setSpotlightTaskId(taskId);
+        else if (action === 'completeTask' && taskId) completeFromWidgetRef.current(taskId);
+        else if (action === 'newScheduledTask') openNewTaskFormRef.current?.();
+        else if (action === 'newInboxTask') openNewInboxTaskRef.current?.();
+        // The Inbox itself (the launcher's Inbox corner): the calendar space,
+        // whose sidebar holds it on desktop, and the Inbox tab on a phone or
+        // tablet, as the navigate helper does.
+        else if (action === 'inbox') {
+          setDesktopSpace('calendar');
+          setMobileActiveTab('inbox');
+          setTabletActiveTab('inbox');
+          setMobileSettingsView('main');
+        }
+        // Through enterFocusMode, never the bare flag: it starts a fresh
+        // session and derives the block's tasks. Setting showFocusMode alone
+        // reopened the last session's leftovers (often an empty task list).
+        else if (action === 'startFocus') enterFocusModeRef.current?.(taskId || undefined);
+        else if (action === 'voiceInput') {
+          voiceAutoStartRef.current = true;
+          setShowVoiceInput(true);
+        }
+        else if (action === 'day') openDayFromLink(url);
+        else if (action === 'today') {
+          // The Today and Up Next widgets: today's calendar, wherever the
+          // app was (a warm open would otherwise stay on another day, tab or
+          // space). The plain setters, as for a day link (utils/dayLink.js).
+          const today = new Date();
+          today.setHours(12, 0, 0, 0);
+          setSelectedDate(today);
+          setDesktopSpace('calendar');
+          if (dayLinkEnvRef.current.phone) { setMobileActiveTab('timeline'); setMobileSettingsView('main'); }
+        }
+        else if (action === 'goal' || action === 'project') openGoalsTargetRef.current(action, url.searchParams);
+      } catch (_) {}
+    }
+  };
+  // `target` is a link's URLSearchParams, or a bare id (Spotlight). An area
+  // opens the Goals tab filtered to it; areas have no link of their own.
+  openGoalsTargetRef.current = (action, target) => {
+    const params = typeof target === 'string' ? new URLSearchParams({ id: target }) : target;
+    const r = resolveGoalsLink(action, params, { enabled: goalsProjectsEnabled, phone: dayLinkEnvRef.current.phone });
+    if (!r) return;
+    if (r.space) setDesktopSpace(r.space);
+    if (r.mobileTab) { setMobileActiveTab(r.mobileTab); setMobileSettingsView('main'); }
+    if (r.areaFilter) setGoalsAreaFilter(r.areaFilter);
+    // A goal the filters hide has no card to go to: widen the area filter, and
+    // show completed goals for a completed one (utils/goalFilters.js).
+    const goalId = r.focusGoalId || projects.find(p => p.id === r.focusProjectId)?.goalId;
+    const reveal = goalRevealFilters(goals.find(g => g.id === goalId), { areaFilter: goalsAreaFilter, areas, showCompleted: showCompletedGoals });
+    if (reveal.areaFilter) setGoalsAreaFilter(reveal.areaFilter);
+    if (reveal.showCompleted) setShowCompletedGoals(true);
+    if (r.focusGoalId) setGoalsDashboardFocusId(r.focusGoalId);
+    if (r.focusProjectId) setGoalsDashboardFocusProjectId(r.focusProjectId);
+    if (r.tab) setGoalsDashboardFocusTab(r.tab);
+  };
+
+  // Drain pending quick-action shortcut when data finishes loading. This covers
+  // the case where the app was killed when the user tapped a home screen shortcut or
+  // Spotlight result — dayglanceForeground fires before dataLoaded is true so the
+  // action would be missed.
+  useEffect(() => {
+    if (!dataLoaded) return;
+    if (window.DayGlanceNative?.getPendingShortcutAction) {
+      const rawAction = window.DayGlanceNative.getPendingShortcutAction();
+      if (rawAction && rawAction !== 'null') {
+        const action = rawAction.replace(/^"|"$/g, '');
+        if (action === 'com.dayglance.newScheduledTask') openNewTaskFormRef.current?.();
+        else if (action === 'com.dayglance.newInboxTask') openNewInboxTaskRef.current?.();
+        else if (action === 'com.dayglance.startFocus') enterFocusModeRef.current?.();
+        else if (action === 'com.dayglance.voiceInput') {
+          voiceAutoStartRef.current = true;
+          setShowVoiceInput(true);
+        }
+      }
+    }
+    drainPendingDeepLinkRef.current();
+    // Android's WebView is never paused, so visibilitychange does not fire on
+    // a warm open; MainActivity.onNewIntent calls this hook instead (the
+    // month grid widget's cell taps). It goes through the ref, so a tap hours
+    // after load runs the current render's handlers rather than the ones this
+    // effect captured (toggleComplete closes over the task list). iOS drains
+    // on dayglanceForeground above.
+    const checkPendingDeepLink = () => drainPendingDeepLinkRef.current();
+    if (isNativeAndroid()) window.__dayglanceCheckPendingDeepLink = checkPendingDeepLink;
+    // iOS Control Center controls (cold launch): drain the App Group pending action.
+    const widgetAction = nativeGetWidgetPendingAction();
+    if (widgetAction?.action) {
+      const wa = widgetAction.action;
+      if (wa === 'newScheduledTask') openNewTaskFormRef.current?.();
+      else if (wa === 'newInboxTask') openNewInboxTaskRef.current?.();
+      else if (wa === 'voiceInput') {
+        voiceAutoStartRef.current = true;
+        setShowVoiceInput(true);
+      }
+      else if (wa === 'startFocus') enterFocusModeRef.current?.();
+      else if (wa === 'completeTask' && widgetAction.taskId) completeFromWidgetRef.current(widgetAction.taskId);
+    }
+    // Drains pending native actions once after load (keyed on dataLoaded). The
+    // setters/voiceAutoStartRef are stable; toggleComplete is read at drain time.
+    return () => { if (window.__dayglanceCheckPendingDeepLink === checkPendingDeepLink) delete window.__dayglanceCheckPendingDeepLink; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dataLoaded]);
+
+  // Navigate to a task opened via Spotlight search.
+  useEffect(() => {
+    if (!spotlightTaskId || !dataLoaded) return;
+    const scheduledTask = tasks.find(t => t.id === spotlightTaskId);
+    if (scheduledTask?.date) {
+      // A task is shown on the calendar: leave the Goals & Projects space.
+      setDesktopSpace('calendar');
+      setSelectedDate(new Date(scheduledTask.date + 'T12:00:00'));
+      if (isMobile || isTablet) setMobileActiveTab('timeline');
+    } else if (unscheduledTasks.find(t => t.id === spotlightTaskId)) {
+      if (isMobile || isTablet) setMobileActiveTab('inbox');
+    } else {
+      // Not a stored task: a recurring occurrence (its id is the expansion's,
+      // not a row's) or one deleted since. The Today widget's rows are today's,
+      // so today's calendar is where the tap meant to go.
+      setDesktopSpace('calendar');
+      const today = new Date();
+      today.setHours(12, 0, 0, 0);
+      setSelectedDate(today);
+      if (isMobile || isTablet) setMobileActiveTab('timeline');
+    }
+    setSpotlightTaskId(null);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [spotlightTaskId, dataLoaded]);
+
+  const writeConfigTimestamp = (key) => {
+    if (!configTrackingActiveRef.current || applyingRemoteDataRef.current) return;
+    localStorage.setItem(key, new Date().toISOString());
+  };
+
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { writeConfigTimestamp('day-planner-habits-enabled-updated-at'); }, [habitsEnabled]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { writeConfigTimestamp('day-planner-routines-enabled-updated-at'); }, [routinesEnabled]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { writeConfigTimestamp('day-planner-goals-projects-enabled-updated-at'); }, [goalsProjectsEnabled]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { writeConfigTimestamp('dayglance-multi-user-enabled-updated-at'); }, [multiUserEnabled]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { writeConfigTimestamp('day-planner-obsidian-completion-dates-updated-at'); }, [obsidianCompletionDates]);
+  // Content-keyed (not identity-keyed) so a remote apply rebuilding an equal
+  // array doesn't restamp; writeConfigTimestamp additionally skips remote applies.
+  const icsCalendarsJson = JSON.stringify(icsCalendars);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { writeConfigTimestamp('day-planner-ics-calendars-updated-at'); }, [icsCalendarsJson]);
+  useEffect(() => { writeItem('day-planner-sync-calendar-creds', String(syncCalendarCreds)); }, [syncCalendarCreds]);
+
+  // One-time per-device cleanup when this device first runs in per-user calendar
+  // mode (multi-user on + a "me" selected). Calendar config and CalDAV-imported
+  // tasks carry no owner, so we can't tell whether the current top-level URL /
+  // sync-tasks are this user's own or leaked in from another user before per-user
+  // config existed. Rather than guess, reset to a clean slate:
+  //   • drop subscription-derived ('sync') tasks — ephemeral; they re-fetch from
+  //     your own URL once you set it, and leaked ones simply don't come back;
+  //   • clear the top-level calendar URLs — re-enter once, and it then syncs to
+  //     your other devices via calendarConfigByUser. (Auth is kept: it's
+  //     device-local and never leaked, so you don't re-type your password.)
+  // Runs exactly once, guarded by a persisted flag.
+  useEffect(() => {
+    if (!dataLoaded || !multiUserEnabled || !meUserSyncId) return;
+    if (localStorage.getItem('day-planner-calendar-per-user-migrated') === 'true') return;
+    // Drop subscription-derived tasks unconditionally — always safe (re-fetchable).
+    const isSyncImport = (t) => t.imported && t.importSource === 'sync';
+    setTasks(prev => prev.filter(t => !isSyncImport(t)));
+    setUnscheduledTasks(prev => prev.filter(t => !isSyncImport(t)));
+    // Only clear the top-level URLs if no clean per-user config exists yet. If
+    // another of this user's devices has already established it (post-migration),
+    // that entry is the source of truth and arrives via the normal sync path —
+    // clearing here would overwrite it with empty.
+    let map = {};
+    try { map = JSON.parse(localStorage.getItem('day-planner-calendar-config-by-user') || '{}'); } catch { map = {}; }
+    if (!map[meUserSyncId]) {
+      localStorage.removeItem('day-planner-sync-url');
+      localStorage.removeItem('day-planner-task-calendar-url');
+      localStorage.removeItem(ICS_CALENDARS_KEY);
+      localStorage.removeItem(PRIMARY_CAL_META_KEY);
+      setSyncUrl('');
+      setTaskCalendarUrl('');
+      setIcsCalendars([]);
+      setPrimaryCalendarMeta(defaultPrimaryCalendarMeta());
+    }
+    localStorage.setItem('day-planner-calendar-per-user-migrated', 'true');
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dataLoaded, multiUserEnabled, meUserSyncId]);
+
+
+  // Only track obsidianConfig on non-native apps; native apps auto-populate fields from the vault.
+  // Content-keyed (like icsCalendars above), NOT identity-keyed: every vault
+  // sync cycle commits its mirror through applyEngineData, which rebuilds the
+  // obsidianConfig object even when nothing changed. Keyed on identity, this
+  // effect restamped obsidianConfigUpdatedAt whenever the commit's render ran
+  // past writeConfigTimestamp's 500ms remote-apply window (a large dataset on a
+  // busy machine), which made singleton:obsidianConfig dirty on the next
+  // snapshot-diff → one pointless vault write per slow cycle, feeding the
+  // request budget. An equal config never restamps now.
+  const obsidianConfigJson = JSON.stringify(obsidianConfig ?? null);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!isNativeApp()) writeConfigTimestamp('day-planner-obsidian-config-updated-at'); }, [obsidianConfigJson]);
+
+  // ── iCloud sync ──────────────────────────────────────────────────────────
+  // Runs independently alongside any configured WebDAV/Nextcloud sync so that
+  // Apple-only users (Mac + iPhone/iPad) get zero-config sync, while
+  // cross-platform users (+ Android) keep WebDAV for that leg.
+  //
+  // The cycle (read, merge, apply, write, with every data-safety guard) lives
+  // in src/sync/snapshotFileSync.js and the scheduling in
+  // src/hooks/useSnapshotFileSync.js; iCloud is one TRANSPORT of that hook
+  // (src/sync/icloudSnapshotTransport.js) so Direct Access can be the second
+  // without a second copy of the loop (docs/direct-access-sync.md).
+  //
+  // cloudSyncInProgressRef is the snapshot-transport mutex: it serialises
+  // snapshot transports with each other, NOT with the WebDAV engine, which has
+  // its own lock (a WebDAV retry loop must never block iCloud).
+  // snapshotSyncStartedAtRef lets clearStrandedSyncGuards release a lock that
+  // iOS stranded by suspending the app mid-cycle.
+  const openNewInboxTaskRef = useRef(null);
+  const openNewTaskFormRef = useRef(null);
+  const iCloudTransport = useMemo(() => createICloudSnapshotTransport(), []);
+  const iCloudSync = useSnapshotFileSync({
+    transport: iCloudTransport,
+    active: !isTrayMode,
+    dataLoaded,
+    cloudSyncInProgressRef,
+    pendingRef: iCloudPendingRef,
+    startedAtRef: snapshotSyncStartedAtRef,
+    io: {
+      // Thunks: buildSyncPayload/applyEngineData are declared further down this
+      // component; engineCallbacksRef is refreshed with them every render.
+      buildSyncPayload: () => engineCallbacksRef.current.buildPayload(),
+      applyEngineData: (data, opts) => engineCallbacksRef.current.applyPayload(data, opts),
+      lastLocalEditAt: () => { try { return localStorage.getItem(LOCAL_EDIT_KEY); } catch { return null; } },
+      habits,
+      syncRetentionDays,
+      isResetInProgress,
+      // The bridge returned an {error} object (iCloud not signed in, container
+      // unavailable): show it on the cloud-sync status line, briefly.
+      onUnavailable: (error) => {
+        setCloudSyncError(t('sync.errors.iCloudUnavailable', { error }));
+        setCloudSyncStatus('error');
+        setTimeout(() => setCloudSyncStatus((s) => s === 'error' ? 'idle' : s), 5000);
+      },
+    },
+  });
+
+  // ── Direct Access sync ───────────────────────────────────────────────────
+  // The second snapshot transport (docs/direct-access-sync.md): the same cycle
+  // and hook as iCloud, over a folder a third-party tool (Drive, Dropbox,
+  // OneDrive, Syncthing) keeps in step across devices. Desktop only;
+  // isSupported() is false everywhere else, so nothing is scheduled there. The
+  // mutex and its timestamp are shared with iCloud so the two never merge into
+  // state at once, and a stranded lock is released whichever transport held it.
+  // No first-run prompt: picking the folder is the decision.
+  const directAccessStatus = useDirectAccessStatus();
+  // Raised by the Direct Access cycle when the file needs a passphrase this
+  // device does not have; it lets the unlock prompt show without WebDAV
+  // encryption or the vault being configured.
+  const [directAccessKeyWanted, setDirectAccessKeyWanted] = useState(false);
+  const flashDirectAccessError = (message) => {
+    setCloudSyncError(message);
+    setCloudSyncStatus('error');
+    setTimeout(() => setCloudSyncStatus((s) => s === 'error' ? 'idle' : s), 5000);
+  };
+  const directAccessSync = useSnapshotFileSync({
+    transport: directAccessTransport,
+    active: !isTrayMode,
+    dataLoaded,
+    cloudSyncInProgressRef,
+    startedAtRef: snapshotSyncStartedAtRef,
+    io: {
+      buildSyncPayload: () => engineCallbacksRef.current.buildPayload(),
+      applyEngineData: (data, opts) => engineCallbacksRef.current.applyPayload(data, opts),
+      lastLocalEditAt: () => { try { return localStorage.getItem(LOCAL_EDIT_KEY); } catch { return null; } },
+      habits,
+      syncRetentionDays,
+      isResetInProgress,
+      onUnavailable: (error) => flashDirectAccessError(t('sync.errors.directAccessUnavailable', { error })),
+      // The folder holds an encrypted file this device cannot read, and Direct
+      // Access never writes plaintext over someone else's cloud copy.
+      onEncryptedUnreadable: () => flashDirectAccessError(t('sync.errors.directAccessEncrypted')),
+      // The file is an envelope (or this device wants to write one) and no key
+      // or passphrase is in memory: the same prompt WebDAV encryption uses
+      // (Phase 6). The entered passphrase derives the file-tier key from the
+      // file's own salt on the next cycle.
+      // While the launch key check is still pending (null) its answer is on
+      // the way and decides; a prompt raised now would flash and vanish.
+      onKeyNeeded: () => {
+        if (syncKeyReadyRef.current === null) return;
+        setDirectAccessKeyWanted(true);
+        setSyncKeyReady(false);
+      },
+    },
+  });
+
+  // Conflict copies the syncing tool left beside the Direct Access files
+  // (docs/direct-access-sync.md, Phase 8): merged into this device's data
+  // and removed, every ten minutes and from the diagnostics panel.
+  const conflictSweep = useConflictCopySweep({
+    active: !isTrayMode,
+    dataLoaded,
+    io: {
+      buildSyncPayload: () => engineCallbacksRef.current.buildPayload(),
+      applyEngineData: (data, opts) => engineCallbacksRef.current.applyPayload(data, opts),
+      syncRetentionDays,
+      localUsers: users,
+      applyUsers: (merged) => { localStorage.setItem('dayglance-users', JSON.stringify(merged)); setUsers(merged); },
+      usersPath: (() => { try { const raw = localStorage.getItem('dayglance-multi-user-config'); return raw ? (JSON.parse(raw).usersPath ?? undefined) : undefined; } catch { return undefined; } })(),
+      eventsPath: (() => { try { const raw = localStorage.getItem(INTENT_CONFIG_KEY); return raw ? (JSON.parse(raw).eventsPath ?? undefined) : undefined; } catch { return undefined; } })(),
+    },
+  });
+
+  // Sync user list with glance-users.json on WebDAV and a connected Direct
+  // Access folder, so dayGLANCE and lastGLANCE share the same roster
+  // regardless of which app is opened first. The transports run
+  // simultaneously; whichever returns non-null is applied. Re-runs when users
+  // change, cloud sync config changes, a WebDAV cycle completes, or (Direct
+  // Access) the folder connects and then once a minute while it is.
+  const [directAccessRosterTick, setDirectAccessRosterTick] = useState(0);
+  const directAccessRoster = directAccessStatus.connected && directAccessStatus.enabled;
+  useEffect(() => {
+    if (!multiUserEnabled || !directAccessRoster) return;
+    const timer = setInterval(() => setDirectAccessRosterTick((n) => n + 1), 60_000);
+    return () => clearInterval(timer);
+  }, [multiUserEnabled, directAccessRoster]);
+  useEffect(() => {
+    if (!multiUserEnabled) return;
+    const usersPath = (() => {
+      const raw = localStorage.getItem('dayglance-multi-user-config');
+      return raw ? (JSON.parse(raw).usersPath ?? undefined) : undefined;
+    })();
+
+    const applyMerged = (merged) => {
+      if (!merged) return;
+      const localById = new Map(users.map(u => [u.syncId ?? u.id, u]));
+      const hasNew = merged.some(u => {
+        const local = localById.get(u.syncId ?? u.id);
+        return !local || u.updatedAt > local.updatedAt;
+      });
+      if (hasNew || merged.length !== users.length) {
+        localStorage.setItem('dayglance-users', JSON.stringify(merged));
+        setUsers(merged);
+      }
+    };
+
+    if (cloudSyncConfig?.enabled) {
+      syncSharedUsers(cloudSyncConfig, usersPath, users)
+        .then(applyMerged)
+        .catch(err => console.warn('[shared-users] WebDAV sync error:', err.message));
+    }
+
+    if (directAccessRoster) {
+      syncSharedUsersViaDirectAccess(usersPath, users)
+        .then(applyMerged)
+        .catch(err => console.warn('[shared-users] Direct Access sync error:', err.message));
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [users, multiUserEnabled, cloudSyncConfig?.enabled, cloudSyncConfig?.nextcloudUrl, cloudSyncConfig?.webdavUrl, cloudSyncLastSynced, directAccessRoster, directAccessRosterTick]);
+
+  // Cloud sync: download on app load or when sync is first enabled.
+  // One-time check: if existing sync user is still on the legacy 'dayglance'
+  // folder, store its URL so the settings form can show an optional migration
+  // notice. Sync keeps working either way — this is informational only.
+  useEffect(() => {
+    const CHECKED_KEY = 'dayglance-sync-migration-checked';
+    const NOTICE_KEY = 'dayglance-sync-migration-old-path';
+    if (localStorage.getItem(CHECKED_KEY)) return;
+    if (!cloudSyncConfig?.enabled) return;
+
+    if (cloudSyncConfig?.syncFolder !== 'dayglance') {
+      writeItem(CHECKED_KEY, '1');
+      return;
+    }
+
+    // Build the display URL for the legacy folder so the notice can show it.
+    const provider = cloudSyncConfig.provider || 'nextcloud';
+    let oldFolderPath = null;
+    if (provider === 'nextcloud' && cloudSyncConfig.nextcloudUrl && cloudSyncConfig.username) {
+      const base = cloudSyncConfig.nextcloudUrl.replace(/\/+$/, '');
+      const user = encodeURIComponent(cloudSyncConfig.username);
+      oldFolderPath = `${base}/remote.php/dav/files/${user}/dayglance/`;
+    } else if (provider === 'webdav' && cloudSyncConfig.webdavUrl) {
+      const base = cloudSyncConfig.webdavUrl.replace(/\/+$/, '');
+      oldFolderPath = `${base}/dayglance/`;
+    }
+    if (oldFolderPath) writeItem(NOTICE_KEY, oldFolderPath);
+    writeItem(CHECKED_KEY, '1');
+    // One-time migration notice (guarded by CHECKED_KEY). Reads the other
+    // cloudSyncConfig fields at check time; keyed on enabled + syncFolder.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cloudSyncConfig?.enabled, cloudSyncConfig?.syncFolder]);
+
+  // If encryption is enabled, wait until the session key is ready (either
+  // restored from IndexedDB or provided by the passphrase modal).
+  useEffect(() => {
+    if (isTrayMode) return;
+    if (dataLoaded && cloudSyncConfig?.enabled && syncKeyReady) {
+      cloudSyncEngineRef.current.download();
+    } else if (dataLoaded && !cloudSyncConfig?.enabled) {
+      // No cloud sync — allow local-modified timestamps immediately
+      cloudSyncInitialDoneRef.current = true;
+    }
+  }, [dataLoaded, cloudSyncConfig?.enabled, syncKeyReady, cloudSyncInitialDoneRef]);
+
+  // Cloud sync: poll for remote changes every 60 seconds.
+  // Respects the engine's download backoff so persistent errors don't hammer
+  // the server — the visibility/focus handlers above bypass this check.
+  useEffect(() => {
+    if (isTrayMode || !cloudSyncConfig?.enabled) return;
+    const pollTimer = setInterval(() => {
+      if (syncKeyReadyRef.current && Date.now() >= cloudSyncEngineRef.current.getDownloadBackoffUntil()) {
+        cloudSyncDownloadRef.current?.();
+      }
+    }, 60 * 1000);
+    return () => clearInterval(pollTimer);
+  }, [cloudSyncConfig?.enabled, cloudSyncDownloadRef]);
+
+  // Auto-archive completed inbox tasks older than the configured threshold
+  useEffect(() => {
+    if (isTrayMode || !dataLoaded || inboxAutoArchiveDays === 0) return;
+    const cutoff = Date.now() - inboxAutoArchiveDays * 86400000;
+    setUnscheduledTasks(prev => {
+      // Bucket List items are exempt — the Bucket is a parking lot, not a queue
+      // to be swept. Completed bucket items stay until the user deletes them.
+      const hasChanges = prev.some(t => notBucketed(t) && t.completed && !t.archived && t.completedAt && new Date(t.completedAt).getTime() < cutoff);
+      if (!hasChanges) return prev;
+      return prev.map(t =>
+        (notBucketed(t) && t.completed && !t.archived && t.completedAt && new Date(t.completedAt).getTime() < cutoff)
+          // Stamp lastModified so the archive wins whole-entity LWW and isn't
+          // dropped by a newer non-archived copy from another device.
+          ? { ...t, archived: true, lastModified: new Date().toISOString() }
+          : t
+      );
+    });
+  }, [dataLoaded, inboxAutoArchiveDays]);
+
+  const todoist = useTodoistSync({
+    tasks, setTasks, unscheduledTasks, setUnscheduledTasks,
+    recycleBin, dataLoaded, isTrayMode, multiUserEnabled,
+  });
+
+  // Obsidian vault sync — full lifecycle (initial restore+sync, visibility
+  // re-sync, 5-minute poll, task writeback, iOS vault-settings persistence)
+  // lives in useObsidianSync; state/refs stay owned by useObsidian above.
+  const {
+    performObsidianSync, nudgeObsidianObservations, loadWikiNote, saveWikiNote, loadNoteDescription, saveNoteDescription, openInObsidian, bridgeHeartbeatRef,
+    linkProjectNote, unlinkProjectNote, createProjectNote,
+  } = useObsidianSync({
+    defaultTaskHeading: localizedTaskHeading,
+    isTrayMode, dataLoaded,
+    tasks, setTasks,
+    unscheduledTasks, setUnscheduledTasks,
+    dailyNotes, setDailyNotes,
+    setWikilinkCandidates,
+    setUnportableVaultFiles,
+    obsidianConfig, setObsidianConfig,
+    obsidianLaunchOnWrite,
+    obsidianCompletionDates,
+    obsidianSyncError,
+    setObsidianSyncStatus, setObsidianSyncError, setObsidianLastSynced,
+    setObsidianSyncNotice, setObsidianVaultAccess,
+    obsidianVaultHandleRef, obsidianSyncInProgressRef, obsidianPrevTaskStateRef,
+    obsidianTasksRef, obsidianInboxRef,
+    recycleBin, setRecycleBin,
+    recurringTasks, setRecurringTasks,
+    multiUserEnabled, meUserSyncId,
+    projects, goals, updateProject, updateGoal,
+  });
+  // Completion log (companion spec 4.1): every task completion appends one
+  // permanent line to the completion date's daily note. Mounted here, after
+  // useObsidianSync, because it writes through the same arbitration
+  // (bridgeHeartbeatRef) and error latch. The isRemoteApply guard (declared
+  // beside the notify emitters) keeps engine echoes from double-logging.
+  useCompletionLog({
+    tasks, unscheduledTasks, recurringTasks, projects,
+    obsidianConfig, dailyNoteTemplate, dailyNotes,
+    obsidianVaultHandleRef, bridgeHeartbeatRef,
+    setObsidianSyncError, setObsidianSyncStatus,
+    isRemoteApply,
+    isVisibleForUser,
+  });
+  // JOBO completion detector (slice 4): the same completion transition writes
+  // a Do record through the ledger's only writer. Every completion path
+  // produces the same deterministic record, and a device with the flag off
+  // creates none (the flag gates the interface; the data still syncs).
+  useJoboDetector({
+    tasks, unscheduledTasks, recurringTasks,
+    readJoboWorkingSet, joboLoaded, joboWritable, recordJobo,
+    isRemoteApply,
+    enabled: joboEnabled,
+  });
+  // Late-bind the SSE → Obsidian nudge (declared beside useVaultEventStream
+  // above, which mounts before this hook can exist).
+  obsidianSseNudgeRef.current = nudgeObsidianObservations;
+  // Tasks added from Obsidian (companion spec 4.2.1): applied by any paired
+  // device with the account key, folder or not. Not inside useObsidianSync,
+  // whose cycle needs the vault folder.
+  const { nudgeBridgeTaskCreates } = useBridgeTaskCreates({
+    dataLoaded, isTrayMode,
+    tasks, unscheduledTasks, recurringTasks, recycleBin, projects, users, multiUserEnabled,
+    setUnscheduledTasks,
+  });
+  bridgeCreatesNudgeRef.current = nudgeBridgeTaskCreates;
+
+  // Auto-backup timer
+  useEffect(() => {
+    if (isTrayMode || !dataLoaded) return;
+    const localEnabled = autoBackupConfig.local.enabled;
+    const remoteEnabled = autoBackupConfig.remote.enabled;
+    if (!localEnabled && !remoteEnabled) return;
+
+    const checkAndBackup = () => {
+      const now = Date.now() / 1000;
+
+      if (localEnabled) {
+        // Read from localStorage directly to avoid stale closure
+        const lastLocal = localStorage.getItem('day-planner-auto-backup-local-last');
+        const elapsed = lastLocal ? now - new Date(lastLocal).getTime() / 1000 : Infinity;
+        if (elapsed >= AUTO_BACKUP_INTERVALS[autoBackupConfig.local.frequency]) {
+          performLocalBackup(autoBackupConfig.local.frequency);
+        }
+      }
+
+      if (remoteEnabled) {
+        const lastRemote = localStorage.getItem('day-planner-auto-backup-remote-last');
+        const elapsed = lastRemote ? now - new Date(lastRemote).getTime() / 1000 : Infinity;
+        if (elapsed >= AUTO_BACKUP_INTERVALS[autoBackupConfig.remote.frequency]) {
+          performRemoteBackup(autoBackupConfig.remote.frequency);
+        }
+      }
+    };
+
+    // Check immediately on enable/frequency change
+    checkAndBackup();
+
+    // Then check every 60 seconds
+    const timer = setInterval(checkAndBackup, 60 * 1000);
+    return () => clearInterval(timer);
+    // Keyed on the backup config; performLocalBackup/performRemoteBackup are
+    // declared later and read inside checkAndBackup at interval time.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dataLoaded, autoBackupConfig.local.enabled, autoBackupConfig.local.frequency, autoBackupConfig.remote.enabled, autoBackupConfig.remote.frequency]);
+
+
+  const getNextQuarterHour = () => {
+    const now = new Date();
+    const minutes = now.getMinutes();
+    const nextQuarter = Math.ceil(minutes / 15) * 15;
+    
+    if (nextQuarter === 60) {
+      now.setHours(now.getHours() + 1);
+      now.setMinutes(0);
+    } else {
+      now.setMinutes(nextQuarter);
+    }
+    
+    return `${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}`;
+  };
+
+  // The Add-task form on a text shared from another app: the words as the
+  // title, a trailing link as the notes. Which shares come here, and when, is
+  // useSharedText's (a long one opens the brain dump dialog instead).
+  const openSharedTaskForm = (text) => {
+    const { title: shareTitle, notes: shareNotes } = extractShareTitle(text);
+    setNewTask({
+      title: shareTitle,
+      notes: shareNotes || undefined,
+      startTime: getNextQuarterHour(),
+      duration: readDefaultTaskDuration(),
+      date: dateToString(selectedDateRef.current),
+      isAllDay: false,
+      openInInbox: true,
+      deadline: null,
+      priority: 0,
+    });
+    setShowAddTask(true);
+  };
+
+  const getTaskCalendarStyle = (task, isDarkMode) => {
+    // Native Android calendar events: apply the calendar color from the device.
+    // Skip if the user has set a color override (task.color) — the Tailwind class handles it.
+    if (task.nativeCalendarColor && !task.isTaskCalendar && !task.color) {
+      return { backgroundColor: task.nativeCalendarColor };
+    }
+    if (!task.isTaskCalendar) return {};
+
+    if (task.completed) {
+      // Completed: solid muted gray with lower opacity
+      return {
+        backgroundColor: isDarkMode ? '#4b5563' : '#6b7280',
+        opacity: 0.5
+      };
+    }
+
+    // Active: -45° diagonal stripes
+    const color1 = isDarkMode ? '#4b5563' : '#6b7280';
+    const color2 = isDarkMode ? '#6b7280' : '#9ca3af';
+
+    return {
+      background: `repeating-linear-gradient(
+        -45deg,
+        ${color1},
+        ${color1} 8px,
+        ${color2} 8px,
+        ${color2} 16px
+      )`
+    };
+  };
+
+
+  const timeToMinutes = (time) => {
+    const [hours, minutes] = time.split(':').map(Number);
+    return hours * 60 + minutes;
+  };
+
+  const minutesToTime = (minutes) => {
+    const hours = Math.floor(minutes / 60);
+    const mins = minutes % 60;
+    return `${hours.toString().padStart(2, '0')}:${mins.toString().padStart(2, '0')}`;
+  };
+
+  // Slide a placement past the things it cannot share time with: imported
+  // calendar events, task-calendar reminders, and routines. Your own tasks are
+  // deliberately absent: the timeline renders overlapping tasks in conflict
+  // columns, so auto-sliding off one would fight the user. Routines are folded
+  // in by the shared model rather than appended here.
+  const getAdjustedTimeForImportedConflicts = (taskId, startTime, duration, dateStr) => (
+    adjustPastConflicts(routineOccupancy, dateStr, {
+      startTime,
+      duration,
+      excludeId: taskId,
+      tasks: tasks.filter(t => t.date === dateStr && t.imported && !t.isAllDay),
+      // An imported event from the night before still holds the hours after
+      // midnight (#2278).
+      prevDayTasks: tasks.filter(t => t.date === shiftDateStr(dateStr, -1) && t.imported && !t.isAllDay),
+    })
+  );
+
+  const toggleSection = (sectionName) => {
+    setMinimizedSections(prev => ({
+      ...prev,
+      [sectionName]: !prev[sectionName]
+    }));
+  };
+
+  const selectAllTags = () => {
+    setSelectedTags([...allTags]);
+  };
+
+  // Get today's date string for overdue comparisons
+  const getTodayStr = () => dateToString(new Date());
+
+  // Get overdue tasks: incomplete tasks past their end time + inbox tasks with past deadlines
+  // Includes recurring instances for today (matches dayGLANCE widget behavior).
+  // Keep this lazy: expandedRecurringTasks is declared later in the component.
+  const getOverdueTasks = () => collectOverdueTasks({
+    todayStr: getTodayStr(),
+    now: currentTime || new Date(),
+    tasks,
+    expandedRecurringTasks,
+    recurringTasks,
+    unscheduledTasks,
+    isVisibleForUser,
+  });
+
+  // Refs for functions/values defined after the useDragDrop call (TDZ-safe pattern).
+  // moveToRecycleBin/clearDeadline: circular dep with useTaskActions (wired after useTaskActions).
+  // Others: defined later in the component body (wired immediately after their definitions).
+  const moveToRecycleBinRef = useRef(null);
+  const clearDeadlineRef = useRef(null);
+  const expandedRecurringTasksRef = useRef(null);
+  const moveToInboxRef = useRef(null);
+  const openMobileEditTaskRef = useRef(null);
+  const openMobileEditNativeEventRef = useRef(null);
+
+  // useDragDrop is placed here — after all its dependencies are defined and before any
+  // useEffect that references its state (hoverPreviewTime at ~line 2671) to avoid TDZ errors.
+  const {
+    // state
+    draggedTask, setDraggedTask,
+    dragSource, setDragSource,
+    dragPreviewTime, setDragPreviewTime,
+    dragPreviewDate, setDragPreviewDate,
+    dragOverAllDay, setDragOverAllDay,
+    dragOverInbox, setDragOverInbox,
+    dragOverRecycleBin, setDragOverRecycleBin,
+    hoverPreviewTime, setHoverPreviewTime,
+    hoverPreviewDate, setHoverPreviewDate,
+    isResizing, setIsResizing,
+    resizePreview,
+    // refs
+    autoScrollInterval,
+    frameResizingRef,
+    stickyHeaderRef,
+    // position helpers
+    getHourHeight,
+    minutesToPosition,
+    positionToMinutes,
+    durationToHeight,
+    calculateTaskPosition,
+    // cursor + calendar hover/click handlers
+    getTimeFromCursorPosition,
+    openNewTaskAtTime,
+    handleCalendarMouseMove,
+    handleCalendarMouseLeave,
+    // desktop drag start/end + auto-scroll
+    handleDragStart,
+    handleDragEnd,
+    dragStartPoint,
+    updateDragAutoScroll,
+    // desktop drag-over handlers
+    handleDragOver,
+    handleDragOverInbox,
+    handleDragOverRecycleBin,
+    // desktop drop on calendar + date header
+    handleDropOnCalendar,
+    handleDropOnDateHeader,
+    // desktop drop on inbox + recycle bin
+    handleDropOnInbox,
+    handleDropOnRecycleBin,
+    // task resize handlers
+    handleResizeStart,
+    handleTouchResizeStart,
+    // routine + frame resize handlers
+    handleRoutineResizeStart,
+    handleTouchRoutineResizeStart,
+    handleFrameResizeStart,
+    // mobile drag state
+    mobileDragPreviewTime, setMobileDragPreviewTime,
+    mobileDragPreviewDate, setMobileDragPreviewDate,
+    mobileDragTaskIdState, setMobileDragTaskIdState,
+    mobileDragIsRoutine,
+    // mobile swipe refs
+    swipeTouchStartX,
+    swipeTouchStartY,
+    swipeCurrentOffset,
+    swipedTaskId,
+    swipeDirection,
+    swipeLocked,
+    swipeIsVertical,
+    swipeTaskElement,
+    swipeSchedulingInboxTaskId,
+    // mobile long-press drag refs
+    mobileDragActive,
+    mobileDragTaskId,
+    mobileDragTimer,
+    mobileDragOriginalTask,
+    mobileDragTouchStartPos,
+    mobileDragAutoScrollInterval,
+    mobileDragLastTouch,
+    mobileDragScrollDir,
+    mobileDragPreventScrollRef,
+    mobileDragStartScrollTop,
+    mobileDateHeaderRef,
+    mobileAllDaySectionRef,
+    mobileDragSourceType,
+    mobileDragPreviewTimeRef,
+    mobileDragPreviewDateRef,
+    // mobile touch start + move
+    handleMobileTaskTouchStart,
+    handleMobileTaskTouchMove,
+    // mobile touch end (swipe actions)
+    handleMobileTaskTouchEnd,
+  } = useDragDrop({
+    calendarRef, timeGridRef,
+    setNewTask, setShowAddTask, selectedDate, setExpandedNotesTaskId,
+    tasks, setTasks, setUnscheduledTasks, setRecurringTasks, setRecycleBin, setTodayRoutines,
+    pushUndo, parseRecurringId, getAdjustedTimeForImportedConflicts, wouldExceedMaxColumns,
+    playUISound, setSyncNotification, onboardingProgress, setOnboardingProgress,
+    moveToRecycleBinRef, clearDeadlineRef,
+    gtdFrames, setGtdFrames,
+    unscheduledTasks, setMobileEditingTask,
+    expandedRecurringTasksRef, moveToInboxRef, openMobileEditTaskRef, openMobileEditNativeEventRef,
+    // Declared further down; called only during a drag.
+    getTasksForDate: (...args) => getTasksForDate(...args),
+  });
+
+  const {
+    editingTaskId, setEditingTaskId,
+    editingTaskText, setEditingTaskText,
+    editingInputRef,
+    startEditingTask,
+    saveTaskTitle,
+    cancelEditingTask,
+    applySuggestionForEdit,
+    handleEditKeyDown,
+    handleEditInputChange,
+  } = useTaskFormHelpers({
+    tasks,
+    setTasks,
+    setUnscheduledTasks,
+    setRecurringTasks,
+    pushUndo,
+    onboardingProgress,
+    setOnboardingProgress,
+    parseRecurringId,
+    getAdjustedTimeForImportedConflicts,
+    buildSuggestions,
+    suggestions,
+    selectedSuggestionIndex,
+    showSuggestions,
+    setSuggestions,
+    setSelectedSuggestionIndex,
+    setShowSuggestions,
+    setSuggestionContext,
+  });
+
+  const updateDailyNote = (dateStr, text) => {
+    setDailyNotes(prev => {
+      const next = { ...prev };
+      if (!text || !text.trim()) {
+        // Keep a tombstone so sync can propagate the deletion
+        next[dateStr] = { text: '', lastModified: new Date().toISOString(), deleted: true };
+      } else {
+        next[dateStr] = { text, lastModified: new Date().toISOString() };
+      }
+      return next;
+    });
+    // If Obsidian integration is enabled, write the note to the vault
+    if (obsidianConfig?.enabled && obsidianVaultHandleRef.current) {
+      // Bridge stream (Phase 6): the same write as a semantic intent for any
+      // paired vault copy. Path mirrors writeDailyNoteFile's resolution
+      // (pattern-aware filename under dailyNotesPath).
+      const queued = emitBridgeIntent('daily_note_write', {
+        path: (obsidianConfig.dailyNotesPath ? `${obsidianConfig.dailyNotesPath.replace(/\/+$/, '')}/` : '')
+          + dailyNoteFilename(dateStr, obsidianConfig?.dailyNotePattern || 'yyyy-MM-dd'),
+        date: dateStr,
+        content: text || '',
+      });
+      // Arbitration (§3.2): plugin authoritative → the intent is the write;
+      // the note text itself is already durably in dailyNotes state. A
+      // DROPPED emit surfaces — a systematic window (e.g. meta not yet
+      // discovered) must not be a silent vault-write loss even though the
+      // note re-emits on its next edit.
+      if (isStreamPosture(bridgeHeartbeatRef.current)) {
+        if (!queued) {
+          setObsidianSyncError(`Daily note ${dateStr} was not written to your vault: the bridge queue is unavailable. It will be written the next time you edit it.`);
+          setObsidianSyncStatus('error');
+        }
+        return;
+      }
+      // Direct tier (audit fix M3; utils/obsidianDirectWrites.js): the native
+      // write stays deferred one macrotask so the modal closes first, and a
+      // failed write on either shell surfaces like the dropped emit above.
+      writeDailyNoteDirect({
+        handle: obsidianVaultHandleRef.current,
+        dailyNotesPath: obsidianConfig.dailyNotesPath || '',
+        dateStr,
+        text: text || '',
+        pattern: obsidianConfig?.dailyNotePattern || 'yyyy-MM-dd',
+        onFailure: (message) => { setObsidianSyncError(message); setObsidianSyncStatus('error'); },
+      });
+    }
+  };
+
+  const enterFocusModeRef = useRef(null);
+  const startFocusTimerRef = useRef(null);
+  const openRoutinesDashboardRef = useRef(null);
+  // Goals & Projects space keyboard hooks: GoalDashboard registers { moveSelection,
+  // setTab } here while the space is active so the global handler can drive its
+  // sidebar (Up/Down, ',' and '.') under the same modal guard as every shortcut.
+  const goalsSpaceKeysRef = useRef(null);
+  // MONTH view registers its "open the sheet for this day" here while mounted,
+  // so Enter in the keyboard shortcuts can open the selected day.
+  const openMonthDaySheetRef = useRef(null);
+
+  const { longPressTriggeredRef, longPressTimerRef } = useMobileInteractions({
+    isMobile, performUndo, performRedo,
+  });
+
+  useModalClose({
+    taskContextMenu, setTaskContextMenu,
+    timelineContextMenu, setTimelineContextMenu,
+    quickAddFrameModal, setQuickAddFrameModal,
+    frameContextMenu, setFrameContextMenu,
+    frameAdjustModal, setFrameAdjustModal,
+    frameScheduleModal, setFrameScheduleModal,
+    showFramesModal, setShowFramesModal, setEditingFrame,
+    showSpotlight, setShowSpotlight,
+    showHelpModal, setShowHelpModal,
+    showShortcutHelp, setShowShortcutHelp,
+    editingRecurrenceTaskId, setEditingRecurrenceTaskId,
+    showMonthView, setShowMonthView,
+    showAutoBackupManager, setShowAutoBackupManager, setAutoBackupRestoreConfirm,
+    showBackupMenu, setShowBackupMenu,
+    showVoiceInput, setShowVoiceInput,
+    showSettings, setShowSettings,
+    showRemindersSettings, setShowRemindersSettings,
+    showWeeklyReview, setShowWeeklyReview,
+    showMobileDailySummary, setShowMobileDailySummary,
+    showAddTask, setShowAddTask, setShowNewTaskDeadlinePicker,
+    showRecurrencePicker, setShowRecurrencePicker,
+    focusLogModalDate, setFocusLogModalDate,
+    showBucketList, setShowBucketList,
+  });
+
+  // Escape leaves macOS fullscreen — but only an Escape that useModalClose (and
+  // every other document-level handler) left unconsumed; see the hook.
+  useFullscreenEscape();
+
+  // Brain dump (docs/brain-dump-spec.md): pasted text into a reviewed
+  // proposal of tasks, projects and goals. The hook is the feature's only
+  // door into the app's data; the dialog keeps the text and the proposal.
+  const brainDump = useBrainDump({
+    aiConfig, allTags, language: i18n.resolvedLanguage || i18n.language, getTodayStr, t,
+    goals, projects, areas, users, goalsProjectsEnabled, isVisibleForUser,
+    tasks, unscheduledTasks, recurringTasks, recycleBin,
+    setGoals, setProjects, setTasks, setUnscheduledTasks, setRecycleBin,
+    deleteGoal, deleteProject,
+    pushUndoAction, setUndoToast,
+  });
+
+  // Text shared from another app (the share sheet): a link or a line opens the
+  // Add-task form, as it always did; more than one task's worth opens the
+  // brain dump dialog with the text in it, when that feature is on.
+  const sharedText = useSharedText({
+    showAddTask,
+    brainDumpOpen: brainDump.open,
+    brainDumpAvailable: brainDump.available,
+    openTaskForm: openSharedTaskForm,
+    openBrainDump: brainDump.openDialog,
+  });
+
+  useKeyboardShortcuts({
+    performUndo, performRedo,
+    setShowSpotlight, setSpotlightQuery, setSpotlightSelectedIndex, playUISound,
+    setShowShortcutHelp,
+    showAddTask, showFocusMode, showRoutinesDashboard, showShortcutHelp, showSpotlight,
+    showSettings, showRemindersSettings, showWeeklyReview, showVoiceInput, showBrainDump: brainDump.open,
+    showHabitModal, showFramesModal, frameAdjustModal, showRescheduleModal,
+    showDayDial, setShowDayDial,
+    plannerProjectId,
+    showTagManager, setShowTagManager,
+    selectedDate, hoverPreviewTime, hoverPreviewDate,
+    setNewTask, setShowAddTask, setHoverPreviewTime, setHoverPreviewDate,
+    routinesEnabled, setRoutinesEnabled, openRoutinesDashboardRef,
+    focusModeAvailableRef, enterFocusModeRef,
+    setDarkMode,
+    showMonthView, goToToday, setViewedMonth,
+    setShowMonthView,
+    monthViewActive, openMonthDaySheetRef,
+    setShowMobileTagFilter,
+    setShowBackupMenu,
+    isMobile, tabletActiveTab, setTabletActiveTab,
+    sidePanelCollapsible, toggleSidePanel,
+    aiConfig, setShowVoiceInput,
+    showBucketList, setShowBucketList,
+    habitsEnabled, setHabitsEnabled, setShowHabitModal,
+    goalsProjectsEnabled, showGoalsDashboard, toggleDesktopSpace, goalsSpaceKeysRef,
+    gtdFrames: myFrames, setShowRescheduleModal, setRescheduleResults, setRescheduleError,
+    setMobileActiveTab, setMobileSettingsView, setShowSettings,
+    changeDate, setSelectedDate,
+    setViewMode, canShowViewCycler, allDesktopViews, schedOnlyCycler, effectiveViewMode, hiddenViews: hiddenViews.desktop,
+  });
+
+  const changeViewedMonth = (delta) => {
+    setViewedMonth(prev => {
+      const newMonth = new Date(prev);
+      newMonth.setDate(1); // Set to 1st to avoid month rollover issues
+      newMonth.setMonth(newMonth.getMonth() + delta);
+      return newMonth;
+    });
+  };
+
+  const getMonthDays = () => {
+    const year = viewedMonth.getFullYear();
+    const month = viewedMonth.getMonth();
+    
+    // First day of the month
+    const firstDay = new Date(year, month, 1);
+    const firstDayOfWeek = (firstDay.getDay() - weekStartDay + 7) % 7;
+
+    // Last day of the month
+    const lastDay = new Date(year, month + 1, 0);
+    const daysInMonth = lastDay.getDate();
+
+    // Generate array of days
+    const days = [];
+
+    // Add empty slots for days before month starts
+    for (let i = 0; i < firstDayOfWeek; i++) {
+      days.push(null);
+    }
+    
+    // Add all days of the month
+    for (let day = 1; day <= daysInMonth; day++) {
+      days.push(new Date(year, month, day));
+    }
+    
+    return days;
+  };
+
+  const hasTasksOnDate = (date) => {
+    if (!date) return false;
+    const dateStr = dateToString(date);
+    if (tasks.some(task => task.date === dateStr && isVisibleForUser(task))) return true;
+    // Check recurring tasks for this date
+    for (const template of recurringTasks) {
+      if (!isVisibleForUser(template)) continue;
+      const occs = getOccurrencesInRange(template, dateStr, dateStr);
+      if (occs.length > 0) return true;
+    }
+    return false;
+  };
+
+  // Pre-compute date indicator sets for the viewed month (avoids O(tasks * 42) per render)
+  const dateIndicatorData = useMemo(() => {
+    const importedDates = new Set();
+    const appTaskDates = new Set();
+    for (const task of tasks) {
+      if (!task.date || !isVisibleForUser(task)) continue;
+      if (task.imported) importedDates.add(task.date);
+      else appTaskDates.add(task.date);
+    }
+    // Recurring task occurrences for the viewed month range
+    const year = viewedMonth.getFullYear();
+    const month = viewedMonth.getMonth();
+    const rangeStart = dateToString(new Date(year, month, 1));
+    const rangeEnd = dateToString(new Date(year, month + 1, 0));
+    const recurringDates = new Set();
+    for (const template of recurringTasks) {
+      if (!isVisibleForUser(template)) continue;
+      const occs = getOccurrencesInRange(template, rangeStart, rangeEnd);
+      for (const dateStr of occs) recurringDates.add(dateStr);
+    }
+    // Inbox tasks with deadlines
+    const deadlineDates = new Set();
+    for (const task of unscheduledTasks) {
+      if (task.deadline && isVisibleForUser(task)) deadlineDates.add(task.deadline);
+    }
+    return { importedDates, appTaskDates, recurringDates, deadlineDates };
+  }, [tasks, recurringTasks, unscheduledTasks, viewedMonth, isVisibleForUser]);
+
+  // Returns which indicator dots to show for a date: { hasNote, hasImported, hasAppTask }
+  const getDateIndicators = (date) => {
+    if (!date) return { hasNote: false, hasImported: false, hasAppTask: false };
+    const dateStr = dateToString(date);
+    const note = dailyNotes[dateStr];
+    const hasNote = !!(note && note.text && note.text.trim() && !note.deleted);
+    const hasImported = dateIndicatorData.importedDates.has(dateStr);
+    const hasAppTask = dateIndicatorData.appTaskDates.has(dateStr)
+      || dateIndicatorData.recurringDates.has(dateStr)
+      || dateIndicatorData.deadlineDates.has(dateStr);
+    return { hasNote, hasImported, hasAppTask };
+  };
+
+  const openMobileEditTask = (task, isInbox) => {
+    setMobileEditingTask(task);
+    setMobileEditIsInbox(isInbox);
+    if (isInbox) {
+      setNewTask({
+        title: task.title,
+        duration: task.duration || readDefaultTaskDuration(),
+        color: task.color || colors[0].class,
+        openInInbox: true,
+        deadline: task.deadline || null,
+        priority: task.priority || 0,
+        startTime: getNextQuarterHour(),
+        date: dateToString(selectedDate),
+        isAllDay: false,
+        projectId: task.projectId || null,
+      });
+    } else {
+      // Load recurrence from recurring template if editing a recurring task
+      let recurrence = null;
+      if (typeof task.id === 'string' && task.id.startsWith('recurring-')) {
+        const parsed = parseRecurringId(task.id);
+        if (parsed) {
+          const template = recurringTasks.find(t => t.id === parsed.templateId);
+          if (template?.recurrence) {
+            recurrence = { ...template.recurrence };
+          }
+        }
+      }
+      setNewTask({
+        title: task.title,
+        startTime: task.startTime || getNextQuarterHour(),
+        duration: task.duration || 30,
+        date: task.date || dateToString(selectedDate),
+        isAllDay: task.isAllDay || false,
+        color: task.color || colors[0].class,
+        recurrence,
+        projectId: task.projectId || null,
+        keepUnscheduled: !!(task.projectId && !task.date),
+        // A project task that stays unscheduled is edited here, and its edit
+        // modal is the flavor that shows the deadline field, so the draft has
+        // to carry the current value (a scheduled task's own edit ignores it).
+        deadline: task.deadline || null,
+      });
+    }
+    setShowAddTask(true);
+  };
+  openMobileEditTaskRef.current = openMobileEditTask;
+
+  // "Schedule follow-up task" from a finished task (the completion toast, the
+  // context menu): the new-task form, in the Inbox, pre-filled by
+  // utils/followUp.js with a note that links back. The prefix is selected so
+  // what is typed replaces it. The form's switch (FollowUpDestination, #2422)
+  // sends it to the timeline instead, on the day and start time given here.
+  const openFollowUp = (task) => {
+    if (!canFollowUp(task)) return;
+    const done = doneDateOf(task, dateToString(new Date()));
+    const { selection, ...draft } = completionFollowUpDraft(task, {
+      projects: goalsProjectsEnabled ? projects : [],
+      prefix: t('followUp.titlePrefix'),
+      tag: followUpTag,
+      note: t('followUp.noteLine', { link: taskLink(task), date: formatShortDate(new Date(done + 'T12:00:00')) }),
+    });
+    if (swipeSchedulingInboxTaskId) swipeSchedulingInboxTaskId.current = null;
+    setMobileEditingTask(null);
+    setNewTask({
+      startTime: getNextQuarterHour(), duration: readDefaultTaskDuration(), date: dateToString(selectedDate), isAllDay: false, recurrence: null,
+      ...draft,
+    });
+    setShowAddTask(true);
+    // The form focuses its title on mount; select the prefix only if it did.
+    requestAnimationFrame(() => {
+      const input = newTaskInputRef?.current;
+      if (input && input === document.activeElement) input.setSelectionRange(selection[0], selection[1]);
+    });
+  };
+
+  // "Make a task" from an unlinked Do (the Do editor, the Check): the
+  // new-task form in the Inbox, pre-filled from the Do, which the save then
+  // links (linkDoToNewTask). Offered only while the ledger can take the link.
+  const openMakeTask = (record) => {
+    if (!record?.id) return;
+    if (swipeSchedulingInboxTaskId) swipeSchedulingInboxTaskId.current = null;
+    setMobileEditingTask(null);
+    setNewTask({
+      startTime: getNextQuarterHour(), duration: readDefaultTaskDuration(), date: dateToString(selectedDate), isAllDay: false, recurrence: null,
+      ...makeTaskDraft(record),
+    });
+    setShowAddTask(true);
+    // The Do editor hands focus back to the card it was opened from as it
+    // closes, after the form has taken it; take it back for the title, with
+    // the caret at the end, so typing adds to it and Enter saves.
+    requestAnimationFrame(() => setTimeout(() => {
+      const input = newTaskInputRef?.current;
+      if (!input?.isConnected) return;
+      input.focus();
+      const end = input.value.length;
+      input.setSelectionRange?.(end, end);
+    }, 0));
+  };
+
+  const openMobileEditNativeEvent = (task) => {
+    const overrides = JSON.parse(localStorage.getItem('day-planner-native-time-overrides') || '{}');
+    const override = (task.nativeEventId && overrides[String(task.nativeEventId)]) || {};
+    setMobileEditingNativeEvent(task);
+    setNewTask({
+      title: override.title !== undefined ? override.title : task.title,
+      date: override.date !== undefined ? override.date : task.date,
+      startTime: override.startTime !== undefined ? override.startTime : (task.startTime || '09:00'),
+      duration: override.duration !== undefined ? override.duration : (task.duration || 60),
+      isAllDay: override.startTime === undefined && (task.isAllDay || false),
+      color: override.color || '',
+      notes: override.notes !== undefined ? override.notes : (task.notes || ''),
+    });
+  };
+  openMobileEditNativeEventRef.current = openMobileEditNativeEvent;
+
+  const saveMobileEditNativeEvent = async () => {
+    if (!mobileEditingNativeEvent) return;
+    const orig = mobileEditingNativeEvent;
+    const title = newTask.title.trim() || orig.title;
+    const date = newTask.date || orig.date;
+    const isAllDay = newTask.isAllDay;
+    const startTime = isAllDay ? null : (newTask.startTime || orig.startTime || '09:00');
+    const duration = isAllDay ? (orig.duration || 60) : (newTask.duration || orig.duration || 60);
+    const notes = newTask.notes || '';
+
+    // Optimistically update state immediately
+    const applyToTask = (t) => ({
+      ...t,
+      title,
+      date,
+      startTime,
+      isAllDay,
+      duration,
+      notes,
+      color: newTask.color || '',
+    });
+    setTasks(prev => prev.map(t => t.nativeEventId === orig.nativeEventId ? applyToTask(t) : t));
+    setMobileEditingNativeEvent(null);
+
+    // Attempt to write back to the device calendar
+    const newStart = isAllDay ? date : `${date}T${startTime}:00`;
+    // An end past midnight is on the next date (#2278).
+    const newEnd = isAllDay ? date : nativeEventEndString(date, startTime, duration);
+    const result = await nativeUpdateEvent({
+      id: orig.nativeEventId,
+      title,
+      start: newStart,
+      end: newEnd,
+      allDay: isAllDay,
+      notes,
+      location: orig.location || '',
+    });
+
+    const id = String(orig.nativeEventId);
+    const overrides = JSON.parse(localStorage.getItem('day-planner-native-time-overrides') || '{}');
+
+    if (result?.success) {
+      // Write succeeded — keep state update, clear any stale local override
+      // (but preserve color override since the calendar has no color field)
+      if (newTask.color) {
+        overrides[id] = { ...(overrides[id] || {}), color: newTask.color };
+      } else {
+        const { color: _c, ...rest } = overrides[id] || {};
+        if (Object.keys(rest).length === 0) delete overrides[id];
+        else overrides[id] = rest;
+      }
+    } else {
+      // Write failed (e.g. read-only calendar) — store as local override so
+      // the changes survive re-fetches
+      const updated = {};
+      if (title !== orig.title) updated.title = title;
+      if (date !== orig.date) updated.date = date;
+      if (!isAllDay) { updated.startTime = startTime; updated.duration = duration; }
+      if (notes.trim() !== (orig.notes || '').trim()) updated.notes = notes.trim();
+      if (newTask.color) updated.color = newTask.color;
+      if (Object.keys(updated).length === 0) delete overrides[id];
+      else overrides[id] = updated;
+    }
+    localStorage.setItem('day-planner-native-time-overrides', JSON.stringify(overrides));
+  };
+
+  const clearNativeEventOverride = (task) => {
+    const id = String(task.nativeEventId);
+    const overrides = JSON.parse(localStorage.getItem('day-planner-native-time-overrides') || '{}');
+    delete overrides[id];
+    localStorage.setItem('day-planner-native-time-overrides', JSON.stringify(overrides));
+    setMobileEditingNativeEvent(null);
+    setNativeCalendarKey(k => k + 1);
+  };
+
+  // A project named in the modal ("New project…") is created as the task is
+  // saved, and the rest reads newTask with its real id (utils/pendingProject.js).
+  //
+  // Editing one occurrence of a recurring series asks first whether a changed
+  // title, time, colour or assignment is for that occurrence or the whole
+  // series (#2042): RecurringEditModal calls back here with the scope. It asks
+  // before the pending project is created, so cancelling leaves nothing behind.
+  const saveMobileEditTask = (scope) => {
+    if (!mobileEditingTask || !newTask.title.trim()) return;
+    if (!scope && recurringEditNeedsScope(newTask)) {
+      setRecurringEditConfirm({ dateStr: parseRecurringId(mobileEditingTask.id).dateStr });
+      return;
+    }
+    setRecurringEditConfirm(null);
+    const ready = createPendingProject(newTask, { addProject, goals, areas, projects }).newTask;
+    saveMobileEditTaskFrom(ready, scope);
+    // Its project becomes the picker's "last used" on this device (#2274).
+    rememberLastUsedProject(ready.projectId);
+  };
+  // The occurrence fields as the save writes them.
+  const recurringInstanceEditFrom = (newTask) => ({
+    title: cleanTitle(newTask.title),
+    startTime: newTask.isAllDay ? '00:00' : newTask.startTime,
+    duration: newTask.duration,
+    isAllDay: newTask.isAllDay || false,
+    color: newTask.color || colors[0].class,
+    assignedUserSyncIds: mobileEditingTask.assignedUserSyncIds,
+  });
+  // True when the save below would reach the occurrence-or-series branch with
+  // a changed occurrence field. Converting to a one-off (no recurrence) and
+  // moving a non-daily occurrence to another date are single-occurrence by
+  // nature and do not ask.
+  const recurringEditNeedsScope = (newTask) => {
+    if (mobileEditIsInbox || !newTask.recurrence) return false;
+    const parsed = parseRecurringId(mobileEditingTask.id);
+    if (!parsed) return false;
+    if (newTask.date && newTask.date !== parsed.dateStr && newTask.recurrence.type !== 'daily') return false;
+    const template = recurringTasks.find(t => t.id === parsed.templateId);
+    if (!template) return false;
+    return instanceEditChanges(template, parsed.dateStr, recurringInstanceEditFrom(newTask), { defaultColor: colors[0].class }).any;
+  };
+  const saveMobileEditTaskFrom = (newTask, scope) => {
+    if (!mobileEditingTask || !newTask.title.trim()) return;
+    const taskId = mobileEditingTask.id;
+    // An unscheduled task that this save puts on the clock (the last branch
+    // below: "Unscheduled" switched off on a project task) loses its
+    // inbox-only deadline, like every other scheduling path (#2116); the undo
+    // step says so.
+    const movesInboxToClock = !mobileEditIsInbox
+      && !(typeof taskId === 'string' && taskId.startsWith('recurring-'))
+      && !newTask.recurrence
+      && !(newTask.keepUnscheduled && newTask.projectId)
+      && !tasks.some(t => t.id === taskId);
+    const dropsDeadline = movesInboxToClock && !!unscheduledTasks.find(t => t.id === taskId)?.deadline;
+    pushUndo({ key: dropsDeadline ? 'scheduledDroppedDeadline' : 'edited', taskId, title: cleanTitle(newTask.title) });
+    if (mobileEditIsInbox) {
+      setUnscheduledTasks(prev => prev.map(t => t.id === taskId ? {
+        ...t,
+        title: cleanTitle(newTask.title),
+        duration: newTask.duration,
+        color: newTask.color || colors[0].class,
+        // Bucket items stay pressure-free: the editor hides these controls for
+        // them, but sigils typed in the title ($fri, !2) could still seed
+        // newTask — force the stripped state at the source of truth.
+        deadline: t.bucketId ? null : (newTask.deadline || null),
+        priority: t.bucketId ? 0 : (newTask.priority || 0),
+        projectId: t.bucketId ? undefined : (newTask.projectId || undefined),
+        assignedUserSyncIds: mobileEditingTask.assignedUserSyncIds ?? t.assignedUserSyncIds,
+        transitionId: crypto.randomUUID(),
+      } : t));
+    } else if (typeof taskId === 'string' && taskId.startsWith('recurring-')) {
+      const parsed = parseRecurringId(taskId);
+      if (parsed) {
+        if (!newTask.recurrence) {
+          // Recurrence set to none: convert to regular scheduled task and remove recurring template
+          const template = recurringTasks.find(t => t.id === parsed.templateId);
+          const isCompleted = template?.completedDates?.includes(parsed.dateStr);
+          const regularTask = {
+            id: crypto.randomUUID(),
+            title: cleanTitle(newTask.title),
+            startTime: newTask.isAllDay ? '00:00' : newTask.startTime,
+            duration: newTask.duration,
+            color: newTask.color || colors[0].class,
+            completed: isCompleted || false,
+            isAllDay: newTask.isAllDay || false,
+            notes: template?.notes || '',
+            // The occurrence's own ticks (utils/recurringSubtasks.js).
+            subtasks: template ? JSON.parse(JSON.stringify(occurrenceSubtasks(template, parsed.dateStr))) : [],
+            date: newTask.date || parsed.dateStr,
+            projectId: newTask.projectId || undefined,
+            ...(mobileEditingTask.assignedUserSyncIds?.length ? { assignedUserSyncIds: mobileEditingTask.assignedUserSyncIds } : {}),
+            ...carryCreatedAt(template),
+            ...carryEnergy(template),
+          };
+          setTasks(prev => [...prev, regularTask]);
+          recordDeletedTaskTombstone(parsed.templateId);
+          setRecurringTasks(prev => prev.filter(t => t.id !== parsed.templateId));
+        } else {
+          const dateChanged = newTask.date && newTask.date !== parsed.dateStr;
+          const isDaily = newTask.recurrence?.type === 'daily';
+          if (dateChanged && !isDaily) {
+            // Date changed for a non-daily recurring instance:
+            // skip the original occurrence and create a one-off task on the new date
+            setRecurringTasks(prev => prev.map(t => {
+              if (t.id !== parsed.templateId) return t;
+              return {
+                ...t,
+                exceptions: {
+                  ...t.exceptions,
+                  [parsed.dateStr]: { ...(t.exceptions?.[parsed.dateStr] || {}), skipped: true },
+                },
+                lastModified: new Date().toISOString()
+              };
+            }));
+            setTasks(prev => [...prev, {
+              id: crypto.randomUUID(),
+              title: cleanTitle(newTask.title),
+              startTime: newTask.isAllDay ? '00:00' : newTask.startTime,
+              duration: newTask.duration,
+              color: newTask.color || colors[0].class,
+              isAllDay: newTask.isAllDay || false,
+              date: newTask.date,
+              completed: false,
+              notes: '',
+              subtasks: [],
+              projectId: newTask.projectId || undefined,
+              assignedUserSyncIds: mobileEditingTask.assignedUserSyncIds,
+              ...carryCreatedAt(recurringTasks.find(r => r.id === parsed.templateId)),
+              ...carryEnergy(recurringTasks.find(r => r.id === parsed.templateId)),
+            }]);
+          } else {
+            // Scope picked in RecurringEditModal; nothing scoped changed when unset.
+            setRecurringTasks(prev => prev.map(t => t.id !== parsed.templateId ? t : applyRecurringInstanceEdit(t, {
+              dateStr: parsed.dateStr,
+              edit: recurringInstanceEditFrom(newTask),
+              scope: scope || 'this',
+              // Project and pattern are series-level, like the template itself.
+              projectId: newTask.projectId,
+              recurrence: newTask.recurrence,
+              now: new Date().toISOString(),
+              defaultColor: colors[0].class,
+            })));
+          }
+        }
+      }
+    } else if (newTask.recurrence) {
+      // Convert regular task to recurring: the original may live in tasks
+      // (scheduled) OR unscheduledTasks (project/inbox list — e.g. created via
+      // a project card's quick-add). Read it from, and remove it from, BOTH
+      // lists or a ghost copy stays behind next to the new series.
+      const existingTask = tasks.find(t => t.id === taskId) || unscheduledTasks.find(t => t.id === taskId);
+      const taskDate = newTask.date || existingTask?.date || dateToString(selectedDate);
+      const template = {
+        id: crypto.randomUUID(),
+        title: cleanTitle(newTask.title),
+        startTime: newTask.isAllDay ? '00:00' : newTask.startTime,
+        duration: newTask.duration,
+        color: newTask.color || colors[0].class,
+        isAllDay: newTask.isAllDay || false,
+        notes: existingTask?.notes || '',
+        subtasks: existingTask?.subtasks || [],
+        recurrence: { ...newTask.recurrence, startDate: taskDate },
+        completedDates: existingTask?.completed ? [taskDate] : [],
+        exceptions: {},
+        ...(newTask.projectId ? { projectId: newTask.projectId } : {}),
+        assignedUserSyncIds: mobileEditingTask.assignedUserSyncIds ?? existingTask?.assignedUserSyncIds,
+        // The series is the one-off, repeated: it keeps the one-off's creation,
+        // and its energy override (series-level, as setTaskEnergy stores it).
+        ...carryCreatedAt(existingTask),
+        ...carryEnergy(existingTask),
+        lastModified: new Date().toISOString()
+      };
+      // The original is gone, replaced by a template under a NEW id. Tombstone
+      // it or cloud sync re-adds it from a device that still has it, leaving a
+      // one-off sitting next to the series it became. The mirror-image branch
+      // (recurring -> regular) already tombstones the template it drops.
+      recordDeletedTaskTombstone(taskId);
+      setTasks(prev => prev.filter(t => t.id !== taskId));
+      setUnscheduledTasks(prev => prev.filter(t => t.id !== taskId));
+      setRecurringTasks(prev => [...prev, template]);
+    } else if (newTask.keepUnscheduled && newTask.projectId) {
+      // Keep/make this an unscheduled project task
+      const inScheduled = tasks.find(t => t.id === taskId);
+      if (inScheduled) {
+        // Move from scheduled → unscheduled project task.
+        // Clear schedule fields and drop lastModified so stampTaskTimestamps
+        // re-stamps it as "just changed", preventing cloud sync from reverting
+        // the move when the remote still has the task in the scheduled list.
+        const { date: _d, startTime: _s, isAllDay: _a, lastModified: _m, ...rest } = inScheduled;
+        setTasks(prev => prev.filter(t => t.id !== taskId));
+        setUnscheduledTasks(prev => [...prev, {
+          ...rest,
+          title: cleanTitle(newTask.title),
+          duration: newTask.duration,
+          color: newTask.color || colors[0].class,
+          projectId: newTask.projectId,
+          // An unscheduled project task takes a deadline like any inbox task:
+          // the project row already offers the picker, and the edit modal shows
+          // the field for this flavor (utils/pendingProject.js).
+          deadline: newTask.deadline || null,
+          assignedUserSyncIds: mobileEditingTask.assignedUserSyncIds ?? rest.assignedUserSyncIds,
+        }]);
+      } else {
+        // Already unscheduled, just update
+        setUnscheduledTasks(prev => prev.map(t => t.id === taskId ? {
+          ...t,
+          title: cleanTitle(newTask.title),
+          duration: newTask.duration,
+          color: newTask.color || colors[0].class,
+          projectId: newTask.projectId,
+          deadline: newTask.deadline || null,
+          assignedUserSyncIds: mobileEditingTask.assignedUserSyncIds ?? t.assignedUserSyncIds,
+          transitionId: crypto.randomUUID(),
+        } : t));
+      }
+    } else {
+      const inScheduled = tasks.find(t => t.id === taskId);
+      if (inScheduled) {
+        setTasks(prev => prev.map(t => t.id === taskId ? {
+          ...t,
+          title: cleanTitle(newTask.title),
+          startTime: newTask.isAllDay ? '00:00' : newTask.startTime,
+          duration: newTask.duration,
+          date: newTask.date || t.date,
+          isAllDay: newTask.isAllDay || false,
+          color: newTask.color || colors[0].class,
+          projectId: newTask.projectId || undefined,
+          assignedUserSyncIds: mobileEditingTask.assignedUserSyncIds ?? t.assignedUserSyncIds,
+          transitionId: crypto.randomUUID(),
+        } : t));
+      } else {
+        // Task was unscheduled (e.g. a project task) — move it to the scheduled
+        // list. Priority and deadline are inbox-only, so they stay behind, as
+        // on every other path that schedules an inbox task.
+        const existing = unscheduledTasks.find(t => t.id === taskId);
+        const { priority: _priority, deadline: _deadline, ...scheduledFields } = existing || {};
+        setUnscheduledTasks(prev => prev.filter(t => t.id !== taskId));
+        setTasks(prev => [...prev, {
+          ...scheduledFields,
+          id: taskId,
+          title: cleanTitle(newTask.title),
+          startTime: newTask.isAllDay ? '00:00' : newTask.startTime,
+          duration: newTask.duration,
+          date: newTask.date || dateToString(selectedDate),
+          isAllDay: newTask.isAllDay || false,
+          color: newTask.color || colors[0].class,
+          projectId: newTask.projectId || undefined,
+          assignedUserSyncIds: mobileEditingTask.assignedUserSyncIds ?? existing?.assignedUserSyncIds,
+        }]);
+      }
+    }
+    setShowAddTask(false);
+    setMobileEditingTask(null);
+    setMobileEditIsInbox(false);
+  };
+
+  // --- Routines handlers ---
+  const getDayName = (date) => {
+    return ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'][date.getDay()];
+  };
+
+  // --- Focus Mode handlers ---
+
+
+  // ── The days each view is drawing ────────────────────────────────────────
+  // These two memos live HERE rather than beside the other date memos further
+  // down the file: the device-calendar fetch below is built from them, and a
+  // `const` declared later in this component is in the temporal dead zone
+  // while this render runs.
+
+  // The timeline's day columns.
+  const visibleDates = useMemo(() => Array.from({ length: visibleDays }, (_, i) => {
+    const date = new Date(selectedDate);
+    date.setDate(date.getDate() + i);
+    return date;
+  }), [selectedDate, visibleDays]);
+
+  // Seven dates for week view — strict (calendar week) or rolling (today + 6
+  // days); empty outside the modes with a week strip, so it doesn't affect
+  // other views. The rule itself is utils/weekViewDates.js. The strip drives
+  // both WEEK view columns and the SCHED date navigation.
+  const weekViewDates = useMemo(
+    () => weekViewDatesFor({ viewMode: effectiveViewMode, selectedDate, weekViewMode, weekStartDay }),
+    [effectiveViewMode, selectedDate, weekViewMode, weekStartDay]);
+
+  // The SCHED agenda's rolling window, while SCHED is the view on screen.
+  // Null otherwise: this is the one span that grows without bound (every
+  // "show more days" adds a fortnight), and the mobile bridge fetches it a
+  // day at a time, so it is never fetched for a view that isn't showing it.
+  const schedWindow = useMemo(
+    () => (schedViewActive ? schedRollingWindow(selectedDate, schedDaysShown) : null),
+    [schedViewActive, selectedDate, schedDaysShown]);
+
+  // ── Native Calendar Events (mobile bridge + macOS Electron) ──────────────
+  // Fetches events from the device calendar for every day a mounted view is
+  // drawing and merges them into `tasks` as _native-flagged entries. _native
+  // tasks are excluded from saveData so they're never persisted.
+  // nativeEventToTask now lives in src/utils/nativeCalendar.js.
+  //
+  // The window is the union of those views' days, NOT a fixed radius around
+  // the selection — see utils/nativeFetchWindow.js for the two views that
+  // draw past the radius and lost their events to it.
+  const nativeFetchWindow = useMemo(
+    () => nativeFetchWindowFor(selectedDate, { visibleDates, weekViewDates, monthViewRange, schedWindow }),
+    [selectedDate, visibleDates, weekViewDates, monthViewRange, schedWindow]);
+  // The effect below keys on the span, not the selection: moving inside the
+  // month (or the week) keeps the span, so it neither refetches nor lets
+  // events flicker.
+  const nativeFetchKey = `${nativeFetchWindow.from}..${nativeFetchWindow.to}`;
+
+  // Fetch available device calendars once on load
+  useEffect(() => {
+    if (!hasNativeCalendar()) return;
+    if (isNativeApp()) {
+      const cals = nativeGetCalendars();
+      if (cals.length > 0) setAvailableCalendars(cals);
+    } else {
+      // Electron (macOS): request access first so the calendar list isn't empty
+      // on the very first launch before permission has been granted.
+      let cancelled = false;
+      (async () => {
+        await electronRequestCalendarAccess();
+        const cals = await electronGetCalendars();
+        if (!cancelled && cals.length > 0) setAvailableCalendars(cals);
+      })();
+      return () => { cancelled = true; };
+    }
+  }, []);
+
+
+  useEffect(() => {
+    if (!hasNativeCalendar()) return;
+    // Tray popup only: skip while it is off screen. Each run spawns the EventKit
+    // helper, and the popup's reloads are scheduled precisely when it is hidden.
+    // trayPopupVisible is in the deps below, so the fetch runs as soon as it is
+    // shown rather than waiting for an unrelated dependency to change.
+    if (!shouldFetchNativeEvents({ isTrayMode, popupVisible: trayPopupVisible })) return;
+
+    const dates = windowDates(nativeFetchWindow);
+
+    // `results` is a per-day array aligned to `dates` — each entry is that day's
+    // event list (or null). The mobile and Electron transports both produce this
+    // shape so the merge below is identical across platforms.
+    const applyEvents = (results) => {
+      // The event → task conversion is shared with the widget's own fetch
+      // (useWidgetNativeEvents): utils/nativeCalendar.js nativeResultsToTasks.
+      const overrides = JSON.parse(localStorage.getItem('day-planner-native-time-overrides') || '{}');
+      const { events: allEvents, tasks: fetchedWithOverrides } = nativeResultsToTasks(results, dates, { calendarFilter, overrides });
+
+      // Discover calendars that appear in events but weren't returned by getCalendars()
+      // (e.g. task-only calendars that some providers omit from the calendars list).
+      setAvailableCalendars(prev => {
+        const knownIds = new Set(prev.map(c => c.id));
+        const newCals = [];
+        allEvents.forEach(e => {
+          if (e.calendarId && !knownIds.has(e.calendarId)) {
+            knownIds.add(e.calendarId);
+            newCals.push({ id: e.calendarId, name: e.calendarName || 'Unknown Calendar', accountName: '', color: e.color || '#6b7280' });
+          }
+        });
+        if (newCals.length === 0) return prev;
+        // Extend any active calendarFilter so newly discovered calendars show as
+        // checked — but only once the calendar list has actually loaded (prev
+        // non-empty). On Electron the calendars fetch is async, so on startup the
+        // events can resolve first while prev is still empty; every event-calendar
+        // then looks "new" and augmenting the filter would silently re-check
+        // calendars the user had unselected (calendarFilter loads synchronously
+        // from localStorage, before the async calendar list does). Mobile is
+        // unaffected — nativeGetCalendars() is synchronous.
+        if (prev.length > 0) {
+          setCalendarFilter(f => extendCalendarFilter(f, newCals.map(c => c.id)));
+        }
+        return [...prev, ...newCals];
+      });
+
+      // Drop both prior _native events and any read-only subscription imports
+      // (importSource 'sync', non-task, non-file) that may have arrived via cloud
+      // merge — on native-calendar devices the live EventKit/bridge fetch is the
+      // sole source, so those would otherwise show as stale gray duplicates.
+      setTasks(prev => [
+        ...prev.filter(t => !t._native && !(t.imported && !t.isTaskCalendar && t.importSource !== 'file')),
+        ...fetchedWithOverrides,
+      ]);
+      // Obsidian sidebar (companion 4.2): the calendar projection is built
+      // from a per-day cache, not this five-day window — record exactly the
+      // days just fetched so days outside the view keep their events.
+      try {
+        writeCalendarProjectionCache(absorbCalendarDays(readCalendarProjectionCache(), dates, fetchedWithOverrides, { multiUserEnabled }));
+      } catch { /* the cache is best-effort */ }
+    };
+
+    if (isNativeApp()) {
+      // nativeGetEvents uses synchronous XHR under the hood (iOS bridge). Calling it
+      // inside Promise.then() blocks the XHR on WKWebView, so we fetch synchronously.
+      if (dates.length <= 2 * NATIVE_FETCH_RADIUS_DAYS + 1) {
+        applyEvents(dates.map(d => nativeGetEvents(d)));
+      } else {
+        // MONTH: up to six weeks of synchronous bridge calls. Walk them in
+        // week-sized chunks with a yield between, and apply once at the end
+        // (applyEvents replaces every _native task, so a partial apply would
+        // drop the days not yet fetched). The events already on screen stay
+        // until the whole span is in.
+        let cancelled = false;
+        const acc = new Array(dates.length).fill(null);
+        let i = 0;
+        const CHUNK = 7;
+        const step = () => {
+          if (cancelled) return;
+          const endIdx = Math.min(i + CHUNK, dates.length);
+          for (; i < endIdx; i++) acc[i] = nativeGetEvents(dates[i]);
+          if (i < dates.length) setTimeout(step, 0);
+          else applyEvents(acc);
+        };
+        step();
+        return () => { cancelled = true; };
+      }
+    } else {
+      // Electron (macOS): async IPC pre-fetch over the same window (Option A), then
+      // feed the identical merge path. Guard against out-of-order resolves on rapid
+      // date navigation.
+      let cancelled = false;
+      electronGetEventsByDate(dates).then(results => {
+        if (!cancelled) applyEvents(results);
+      }).catch(err => {
+        console.warn('electronGetEventsByDate (timeline) failed:', err);
+      });
+      return () => { cancelled = true; };
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nativeFetchKey, calendarFilter, nativeCalendarKey, trayPopupVisible]);
+
+  // Wider native-calendar fetch for the spotlight search. The timeline effect above
+  // only loads a ±2-day window, so device-calendar events on other dates never reach
+  // the search. When the search opens, fetch a broad window (cached for the session)
+  // and feed it into spotlightResults. macOS (Electron) resolves the whole range in a
+  // single async IPC call; the mobile bridge is synchronous per-day, so we fetch in
+  // chunks with yields between them and publish results progressively to avoid
+  // blocking the main thread while the modal is open.
+  useEffect(() => {
+    if (!showSpotlight || !hasNativeCalendar()) return;
+    const filterSet = calendarFilter.length > 0 ? new Set(calendarFilter) : null;
+    const start = new Date(); start.setDate(start.getDate() - SPOTLIGHT_NATIVE_PAST_DAYS);
+    const end = new Date(); end.setDate(end.getDate() + SPOTLIGHT_NATIVE_FUTURE_DAYS);
+    const dates = [];
+    for (const d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) dates.push(dateToString(d));
+
+    const toTasks = (results) => {
+      const seen = new Set();
+      const flat = results
+        .flatMap((result, i) => Array.isArray(result) ? result.map(e => ({ ...e, _queryDate: dates[i] })) : [])
+        .filter(e => !filterSet || filterSet.has(e.calendarId))
+        .map(e => nativeEventToTask(e))
+        .filter(t => { if (seen.has(t.id)) return false; seen.add(t.id); return true; });
+      // Collapse repeated/recurring occurrences (same title + calendar) to the single
+      // occurrence nearest today, so a daily/weekly event doesn't flood the results.
+      const todayMs = new Date(getTodayStr()).getTime();
+      const byKey = new Map();
+      for (const t of flat) {
+        const key = `${(t.title || '').toLowerCase()}|${t.calendarName || ''}`;
+        const existing = byKey.get(key);
+        if (!existing) { byKey.set(key, t); continue; }
+        const dist = (d) => Math.abs(new Date(d).getTime() - todayMs);
+        if (dist(t.date) < dist(existing.date)) byKey.set(key, t);
+      }
+      return [...byKey.values()];
+    };
+
+    let cancelled = false;
+    if (isNativeApp()) {
+      // Synchronous bridge: walk the window in day-chunks, yielding between chunks.
+      const CHUNK = 30;
+      const acc = new Array(dates.length).fill(null);
+      let i = 0;
+      const step = () => {
+        if (cancelled) return;
+        const endIdx = Math.min(i + CHUNK, dates.length);
+        for (; i < endIdx; i++) acc[i] = nativeGetEvents(dates[i]);
+        setSpotlightNativeTasks(toTasks(acc));
+        if (i < dates.length) setTimeout(step, 0);
+      };
+      step();
+      return () => { cancelled = true; };
+    } else {
+      electronGetEventsByDate(dates).then(results => {
+        if (!cancelled) setSpotlightNativeTasks(toTasks(results));
+      }).catch(err => {
+        console.warn('electronGetEventsByDate (spotlight) failed:', err);
+      });
+      return () => { cancelled = true; };
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showSpotlight, calendarFilter, nativeCalendarKey]);
+
+  const {
+    enterFocusMode, startFocusTimer, exitFocusMode, dismissFocusStats, skipFocusPhase, handleFocusTimerEnd,
+  } = useFocusOrchestration({
+    joboEnabled, focusDoRef,
+    showFocusMode, setShowFocusMode,
+    focusPhase, setFocusPhase,
+    focusTimerSeconds, setFocusTimerSeconds,
+    focusCycleCount, setFocusCycleCount,
+    focusSessionStart, setFocusSessionStart,
+    focusWorkMinutes, setFocusWorkMinutes,
+    focusBreakMinutes, setFocusBreakMinutes,
+    focusLongBreakMinutes, setFocusLongBreakMinutes,
+    focusCompletedTasks, setFocusCompletedTasks,
+    setFocusShowStats, focusShowSettings, setFocusShowSettings,
+    focusTimerRunning, setFocusTimerRunning,
+    focusTaskMinutes, setFocusTaskMinutes,
+    focusBlockTasks, setFocusBlockTasks, setFocusLog,
+    focusTimerRef, wakeLockSentinel,
+    setTasks, computeFocusBlockTasks: () => computeFocusBlockTasks(),
+    getTasksForDate: (...args) => getTasksForDate(...args),
+    playFocusSound, onboardingProgress, setOnboardingProgress,
+  });
+  enterFocusModeRef.current = enterFocusMode;
+  startFocusTimerRef.current = startFocusTimer;
+  exitFocusModeRef.current = exitFocusMode;
+  handleFocusTimerEndRef.current = handleFocusTimerEnd;
+  openRoutinesDashboardRef.current = openRoutinesDashboard;
+
+  // ── HyperGLANCE functions ──────────────────────────────────────────────────
+  const instantiateHGTemplateTasks = (project, sessionDate) => {
+    const templates = project.hyperglance?.templateTasks || [];
+    if (templates.length === 0) return;
+    // Avoid duplicate instantiation for the same session date
+    const alreadyInstantiated = unscheduledTasks.some(
+      t => t.projectId === project.id && t.hyperglanceSessionDate === sessionDate
+    );
+    if (alreadyInstantiated) return;
+    const parentGoal = project.goalId ? goals.find(g => g.id === project.goalId) : null;
+    const taskColor = getProjectColor(project, parentGoal);
+    const newTasks = templates.map(tmpl => ({
+      id: `hg-${project.id}-${sessionDate}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      title: tmpl.name,
+      ...(tmpl.notes ? { notes: tmpl.notes } : {}),
+      color: taskColor,
+      ...(project.assignedUserSyncIds?.length ? { assignedUserSyncIds: project.assignedUserSyncIds } : {}),
+      projectId: project.id,
+      hyperglanceSessionDate: sessionDate,
+      completed: false,
+      createdAt: new Date().toISOString(),
+    }));
+    setUnscheduledTasks(prev => [...prev, ...newTasks]);
+  };
+
+  const enterHyperGlanceMode = (projectId, date) => {
+    const project = projects.find(p => p.id === projectId);
+    if (!project) return;
+    instantiateHGTemplateTasks(project, date);
+    setHyperGlanceProjectId(projectId);
+    setHyperGlanceSessionDate(date);
+    setHgTimerSeconds(0);
+    setHgTimerRunning(false);
+    setHgTimerPhase('work');
+    setHgCycleCount(0);
+    setHgExitConfirm(false);
+    setHgShowSettings(true);
+    setHgCompleted(false);
+    setShowHyperGlanceMode(true);
+    // Request fullscreen (web fallback; Android uses native immersive mode below)
+    try { document.documentElement.requestFullscreen?.(); } catch (e) {}
+    // Request wake lock
+    (async () => {
+      try {
+        if (navigator.wakeLock) {
+          wakeLockSentinel.current = await navigator.wakeLock.request('screen');
+        }
+      } catch (e) {}
+    })();
+    // Android: immersive mode + pause notifications + DND (same as Focus Mode)
+    nativeEnterFocusMode();
+  };
+
+  const exitHyperGlanceMode = () => {
+    // Pause: close the modal but leave the session open (bar stays on timeline)
+    setHgTimerRunning(false);
+    setHgExitConfirm(false);
+    setShowHyperGlanceMode(false);
+    // Exit fullscreen and release wake lock
+    try { if (document.fullscreenElement) document.exitFullscreen?.(); } catch (e) {}
+    try { wakeLockSentinel.current?.release(); wakeLockSentinel.current = null; } catch (e) {}
+    // Android: restore system bars + DND + reschedule notifications
+    nativeExitFocusMode();
+  };
+
+  const completeHyperGlanceSession = (stats = {}) => {
+    if (!hyperGlanceProjectId || !hyperGlanceSessionDate) return;
+    const project = projects.find(p => p.id === hyperGlanceProjectId);
+    if (!project) return;
+    const hg = project.hyperglance || {};
+    const completions = hg.completions || [];
+    if (completions.some(c => c.date === hyperGlanceSessionDate)) return;
+    // Use updateProject so updatedAt is bumped — cloud sync uses updatedAt for
+    // conflict resolution, so a raw setProjects would let stale remote copies win.
+    updateProject(hyperGlanceProjectId, {
+      hyperglance: {
+        ...hg,
+        completions: [
+          ...completions,
+          { date: hyperGlanceSessionDate, completedAt: new Date().toISOString(), ...stats },
+        ],
+      },
+    });
+    setHgTimerRunning(false);
+    setHgExitConfirm(false);
+    // Don't close the modal here — the modal handles showing the summary screen
+    // and the user dismisses it via the "Done" button (exitHyperGlanceMode).
+  };
+
+  const startHyperGlanceTimer = () => {
+    setHgShowSettings(false);
+    setHgTimerSeconds(hgWorkMinutes * 60);
+    setHgTimerRunning(true);
+    setHgTimerPhase('work');
+    setHgCycleCount(0);
+  };
+
+  const skipHyperGlancePhase = () => {
+    setHgCycleCount(prev => {
+      const newCycle = hgTimerPhase === 'work' ? prev + 1 : prev;
+      if (hgTimerPhase === 'work') {
+        if (newCycle % 4 === 0) {
+          setHgTimerPhase('longBreak');
+          setHgTimerSeconds(hgLongBreakMinutes * 60);
+        } else {
+          setHgTimerPhase('shortBreak');
+          setHgTimerSeconds(hgBreakMinutes * 60);
+        }
+      } else {
+        setHgTimerPhase('work');
+        setHgTimerSeconds(hgWorkMinutes * 60);
+      }
+      return newCycle;
+    });
+  };
+
+  const openHGAdjust = (projectId, date) => {
+    const project = projects.find(p => p.id === projectId);
+    if (!project) return;
+    const hg = project.hyperglance || {};
+    setHgAdjustModal({
+      projectId,
+      date,
+      time: (hg.scheduledTimeOverrides || {})[date] || hg.scheduledTime || '9:00',
+      duration: (hg.scheduledDurationOverrides || {})[date] || hg.scheduledDuration || 60,
+    });
+    setHgContextMenu(null);
+  };
+
+  const saveHGAdjust = () => {
+    if (!hgAdjustModal) return;
+    const { projectId, date, time, duration } = hgAdjustModal;
+    const project = projects.find(p => p.id === projectId);
+    if (!project) return;
+    const hg = project.hyperglance || {};
+    updateProject(projectId, {
+      hyperglance: {
+        ...hg,
+        scheduledTimeOverrides: { ...(hg.scheduledTimeOverrides || {}), [date]: time },
+        scheduledDurationOverrides: { ...(hg.scheduledDurationOverrides || {}), [date]: duration },
+      },
+    });
+    setHgAdjustModal(null);
+  };
+
+  const cancelHGSession = (projectId, date) => {
+    const project = projects.find(p => p.id === projectId);
+    if (!project) return;
+    const hg = project.hyperglance || {};
+    if (!hg.isRecurring) {
+      updateProject(projectId, { hyperglance: { ...hg, enabled: false } });
+    } else {
+      const skipped = hg.skippedDates || [];
+      if (!skipped.includes(date)) {
+        updateProject(projectId, { hyperglance: { ...hg, skippedDates: [...skipped, date] } });
+      }
+    }
+    setHgContextMenu(null);
+  };
+
+  const saveEditProjectFromBar = ({ linkNotePath, createNote: _createNote, ...fields }) => {
+    if (!pendingEditProjectId) return;
+    const projectId = pendingEditProjectId;
+    const project = projects.find(p => p.id === projectId);
+    if (project) {
+      // An archive or restore cascades inside updateProject (utils/archiveCascade.js).
+      updateProject(projectId, fields);
+      if (linkNotePath) linkProjectNote?.('project', projectId, linkNotePath);
+    }
+    setPendingEditProjectId(null);
+  };
+
+  const { handleFileUpload, processImportFile, cancelImport } = useCalendarFileImport({
+    tasks, setTasks, pendingImportFile, setPendingImportFile, setShowImportModal,
+    importColor, setImportColor, syncRetentionDays, setSyncNotification, t,
+  });
+
+  // Delete every file-imported calendar EVENT (importSource 'file', not task
+  // calendar). URL-subscribed events are replaced wholesale on every sync, but
+  // file imports are first-class synced data with no other removal path — the
+  // only way to change them was importing another file over them. Tombstones
+  // are written so the cloud merge doesn't resurrect the removed copies.
+  const removeFileImportedEvents = () => {
+    const isFileEvent = (t) => t.imported && !t.isTaskCalendar && t.importSource === 'file';
+    const targets = tasks.filter(isFileEvent);
+    if (targets.length === 0) return;
+    try {
+      const tombstones = JSON.parse(localStorage.getItem('day-planner-deleted-task-ids') || '{}');
+      const nowIso = new Date().toISOString();
+      for (const t of targets) tombstones[t.id] = nowIso;
+      localStorage.setItem('day-planner-deleted-task-ids', JSON.stringify(tombstones));
+    } catch { /* removal still proceeds; worst case a copy syncs back */ }
+    setTasks(prev => prev.filter(t => !isFileEvent(t)));
+    setSyncNotification({
+      type: 'success',
+      title: t('sync.icalImportTitle'),
+      message: t('sync.icalRemovedCount', { count: targets.length })
+    });
+  };
+
+  // Export all app data as a JSON backup file
+  const exportBackup = () => {
+    const backup = {
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      data: {
+        tasks: JSON.parse(localStorage.getItem('day-planner-tasks') || '[]'),
+        unscheduledTasks: JSON.parse(localStorage.getItem('day-planner-unscheduled') || '[]'),
+        recycleBin: JSON.parse(localStorage.getItem('day-planner-recycle-bin') || '[]'),
+        darkMode: JSON.parse(localStorage.getItem('day-planner-darkmode') || 'false'),
+        themePref: readThemePref(),
+        syncUrl: localStorage.getItem('day-planner-sync-url') || '',
+        taskCalendarUrl: localStorage.getItem('day-planner-task-calendar-url') || '',
+        taskCalendarAuth: JSON.parse(localStorage.getItem('day-planner-task-calendar-auth') || 'null'),
+        icsCalendars: JSON.parse(localStorage.getItem('day-planner-ics-calendars') || '[]'),
+        primaryCalendarMeta: JSON.parse(localStorage.getItem('day-planner-primary-cal-meta') || 'null'),
+        completedTaskUids: JSON.parse(localStorage.getItem('day-planner-task-completed-uids') || '[]'),
+        recurringTasks: JSON.parse(localStorage.getItem('day-planner-recurring-tasks') || '[]'),
+        routineDefinitions: JSON.parse(localStorage.getItem('day-planner-routine-definitions') || '{}'),
+        selectedTags: JSON.parse(localStorage.getItem('day-planner-selected-tags') || '[]'),
+        // The calendar's hidden projects (#2307): per device, so a backup is how they move.
+        hiddenProjects: readHiddenProjects(),
+        minimizedSections: JSON.parse(localStorage.getItem('minimizedSections') || '{}'),
+        cloudSyncConfig: JSON.parse(localStorage.getItem('day-planner-cloud-sync-config') || 'null'),
+        reminderSettings: JSON.parse(localStorage.getItem('day-planner-reminder-settings') || 'null'),
+        use24HourClock: JSON.parse(localStorage.getItem('day-planner-use-24h-clock') || 'false'),
+        weatherZip: localStorage.getItem('day-planner-weather-zip') || '',
+        weatherTempUnit: localStorage.getItem('day-planner-weather-temp-unit') || 'fahrenheit',
+        habits: JSON.parse(localStorage.getItem('day-planner-habits') || '[]'),
+        habitLogs: JSON.parse(localStorage.getItem('day-planner-habit-logs') || '{}'),
+        // Daily notes (IndexedDB since #2141); manual exports never carried them.
+        dailyNotes: getStoredDailyNotes(),
+        // Your notes on calendar events live on this device only, so a backup
+        // is how they reach a new one (utils/eventNotes.js).
+        eventNotes: readEventNotes(),
+        habitsEnabled: JSON.parse(localStorage.getItem('day-planner-habits-enabled') || 'true'),
+        routinesEnabled: JSON.parse(localStorage.getItem('day-planner-routines-enabled') || 'true'),
+        aiConfig: JSON.parse(localStorage.getItem('day-planner-ai-config') || 'null'),
+        calendarFilter: JSON.parse(localStorage.getItem('day-planner-calendar-filter') || '[]'),
+        goals: JSON.parse(localStorage.getItem('day-planner-goals') || '[]'),
+        projects: JSON.parse(localStorage.getItem('day-planner-projects') || '[]'),
+        areas: JSON.parse(localStorage.getItem('day-planner-areas') || '[]'),
+        ...(joboRecordsRef.current !== undefined ? { joboRecords: joboRecordsRef.current } : {}),
+        goalsProjectsEnabled: JSON.parse(localStorage.getItem('day-planner-goals-projects-enabled') || 'false'),
+        autoBackupConfig: JSON.parse(localStorage.getItem('day-planner-auto-backup-config') || 'null'),
+        gettingStartedDismissed: localStorage.getItem('gettingStartedDismissed') === 'true',
+        onboardingProgress: JSON.parse(localStorage.getItem('onboardingProgress') || 'null'),
+      }
+    };
+
+    exportJsonFile(`dayglance-backup-${dateToString(new Date())}.json`, JSON.stringify(backup, null, 2));
+  };
+
+  // Hand a JSON file to the user. In both native WebViews the <a download>
+  // trick is silently ignored (Android WebView has no DownloadListener;
+  // WKWebView never handles blob downloads). Use the native share sheet
+  // instead so the user can save to Files / Drive. A null result means the
+  // share sheet was dismissed or the bridge is missing — dismissal is a
+  // cancel, but success:false is an error.
+  const exportJsonFile = (filename, jsonStr) => {
+    if (isNativeApp()) {
+      const result = nativeShareFile(filename, jsonStr);
+      if (result && result.success === false) {
+        setSyncNotification({ type: 'error', title: 'Backup Export', message: `Could not export backup: ${result.error || 'unknown error'}` });
+      }
+      return;
+    }
+
+    const blob = new Blob([jsonStr], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  // Auto-backup: build payload (reuses buildSyncPayload data format)
+  const buildAutoBackupPayload = () => ({
+    type: 'auto-backup',
+    version: 1,
+    timestamp: new Date().toISOString(),
+    data: {
+      tasks: JSON.parse(localStorage.getItem('day-planner-tasks') || '[]'),
+      unscheduledTasks: JSON.parse(localStorage.getItem('day-planner-unscheduled') || '[]'),
+      recycleBin: JSON.parse(localStorage.getItem('day-planner-recycle-bin') || '[]'),
+      darkMode: JSON.parse(localStorage.getItem('day-planner-darkmode') || 'false'),
+      themePref: readThemePref(),
+      syncUrl: localStorage.getItem('day-planner-sync-url') || '',
+      taskCalendarUrl: localStorage.getItem('day-planner-task-calendar-url') || '',
+      taskCalendarAuth: JSON.parse(localStorage.getItem('day-planner-task-calendar-auth') || 'null'),
+      icsCalendars: JSON.parse(localStorage.getItem('day-planner-ics-calendars') || '[]'),
+      primaryCalendarMeta: JSON.parse(localStorage.getItem('day-planner-primary-cal-meta') || 'null'),
+      completedTaskUids: JSON.parse(localStorage.getItem('day-planner-task-completed-uids') || '[]'),
+      recurringTasks: JSON.parse(localStorage.getItem('day-planner-recurring-tasks') || '[]'),
+      routineDefinitions: JSON.parse(localStorage.getItem('day-planner-routine-definitions') || '{}'),
+      minimizedSections: JSON.parse(localStorage.getItem('minimizedSections') || '{}'),
+      cloudSyncConfig: JSON.parse(localStorage.getItem('day-planner-cloud-sync-config') || 'null'),
+      reminderSettings: JSON.parse(localStorage.getItem('day-planner-reminder-settings') || 'null'),
+      habits: JSON.parse(localStorage.getItem('day-planner-habits') || '[]'),
+      habitLogs: JSON.parse(localStorage.getItem('day-planner-habit-logs') || '{}'),
+      // Your notes on calendar events live on this device only, so a backup
+      // is how they reach a new one (utils/eventNotes.js).
+      eventNotes: readEventNotes(),
+      aiConfig: JSON.parse(localStorage.getItem('day-planner-ai-config') || 'null'),
+      obsidianConfig: JSON.parse(localStorage.getItem('day-planner-obsidian-config') || 'null'),
+      obsidianCompletionDates: JSON.parse(localStorage.getItem('day-planner-obsidian-completion-dates') || 'true'),
+      calendarFilter: JSON.parse(localStorage.getItem('day-planner-calendar-filter') || '[]'),
+      goals: JSON.parse(localStorage.getItem('day-planner-goals') || '[]'),
+      projects: JSON.parse(localStorage.getItem('day-planner-projects') || '[]'),
+      areas: JSON.parse(localStorage.getItem('day-planner-areas') || '[]'),
+        ...(joboRecordsRef.current !== undefined ? { joboRecords: joboRecordsRef.current } : {}),
+      goalsProjectsEnabled: JSON.parse(localStorage.getItem('day-planner-goals-projects-enabled') || 'false'),
+      autoBackupConfig: JSON.parse(localStorage.getItem('day-planner-auto-backup-config') || 'null'),
+      gettingStartedDismissed: localStorage.getItem('gettingStartedDismissed') === 'true',
+      onboardingProgress: JSON.parse(localStorage.getItem('onboardingProgress') || 'null'),
+      // Everything device-scoped that the fields above don't carry (view
+      // defaults, weather, daily content, SCHED prefs, daily notes, frames,
+      // focus log, tombstones, …). Local backups only — cloud sync stays
+      // device-agnostic by design; these payloads exist to resurrect ONE
+      // device after a profile wipe.
+      // First-class since the notes moved to IndexedDB (#2141). Omitted, not
+      // {}, while they have not loaded (utils/dailyNotesStore.js).
+      dailyNotes: getStoredDailyNotes(),
+      deviceSettings: collectDeviceSettings(),
+    }
+  });
+
+  // Continuous write-through backup to a local folder (File System Access API).
+  // Feeds off the same payload as the other auto-backup flavors; scheduleWrite
+  // is invoked after every saveData() pass via folderBackupWriteRef.
+  const folderBackup = useFolderBackup({
+    enabled: autoBackupConfig.folder?.enabled ?? false,
+    snapshotFrequency: autoBackupConfig.folder?.snapshotFrequency || 'daily',
+    dataLoaded,
+    disabled: isTrayMode,
+    buildPayload: buildAutoBackupPayload,
+    onNeedsReconnect: () => setUndoToast({
+      message: t('backup.folderPaused'),
+      kind: 'warning',
+    }),
+  });
+  folderBackupWriteRef.current = folderBackup.scheduleWrite;
+
+  const performLocalBackup = async (frequency) => {
+    try {
+      setAutoBackupStatus(prev => ({ ...prev, local: { ...prev.local, status: 'backing-up' } }));
+      const payload = buildAutoBackupPayload();
+      // Skipped by the store when the content matches the last backup of this
+      // frequency (utils/backupDedupe.js, #2144). Still a success: that backup
+      // already holds it.
+      await autoBackupDB.saveBackup(frequency, payload, { fingerprint: await backupFingerprint(payload) });
+      await autoBackupDB.pruneBackups(frequency, AUTO_BACKUP_RETENTION[frequency]);
+      const now = new Date().toISOString();
+      localStorage.setItem('day-planner-auto-backup-local-last', now);
+      setAutoBackupStatus(prev => ({ ...prev, local: { lastBackup: now, status: 'success' } }));
+      setTimeout(() => setAutoBackupStatus(prev => ({
+        ...prev, local: { ...prev.local, status: prev.local.status === 'success' ? 'idle' : prev.local.status }
+      })), 3000);
+    } catch (err) {
+      console.error('Local auto-backup failed:', err);
+      setAutoBackupStatus(prev => ({ ...prev, local: { ...prev.local, status: 'error' } }));
+    }
+  };
+
+  const performRemoteBackup = async (frequency) => {
+    if (autoBackupInProgressRef.current) return;
+    // Guard: skip silently if the selected provider's required fields aren't filled yet.
+    // This prevents error spam on the backup interval when the user has enabled remote
+    // backup but hasn't finished configuring it (e.g. Nextcloud URL missing).
+    const provider = autoBackupProviders[autoBackupConfig.remote.provider];
+    if (!provider || !provider.configFields.every(f => autoBackupConfig.remote[f.key])) return;
+    autoBackupInProgressRef.current = true;
+    try {
+      setAutoBackupStatus(prev => ({ ...prev, remote: { ...prev.remote, status: 'backing-up' } }));
+      const payload = buildAutoBackupPayload();
+      // Skip the upload when the target already holds this exact content
+      // (utils/backupDedupe.js, #2144). The listing is a PROPFIND; the upload
+      // it saves is the whole payload.
+      const fingerprint = await backupFingerprint(payload);
+      const encrypted = hasEncryptionReady();
+      const last = readLastRemoteBackup();
+      const unchanged = fingerprint && last?.fingerprint === fingerprint
+        && canSkipRemoteUpload({ fingerprint, encrypted, last, remoteFiles: await provider.listBackups(autoBackupConfig.remote) });
+      if (!unchanged) {
+        const filename = await provider.uploadBackup(autoBackupConfig.remote, payload);
+        writeLastRemoteBackup({ fingerprint, filename, encrypted });
+        // Prune remote backups
+        const remoteFiles = await provider.listBackups(autoBackupConfig.remote);
+        const maxKeep = AUTO_BACKUP_RETENTION[frequency];
+        if (remoteFiles.length > maxKeep) {
+          const toDelete = remoteFiles.slice(maxKeep);
+          for (const f of toDelete) {
+            await provider.deleteBackup(autoBackupConfig.remote, f.filename);
+          }
+        }
+      }
+      const now = new Date().toISOString();
+      localStorage.setItem('day-planner-auto-backup-remote-last', now);
+      setAutoBackupStatus(prev => ({ ...prev, remote: { lastBackup: now, status: 'success' } }));
+      setTimeout(() => setAutoBackupStatus(prev => ({
+        ...prev, remote: { ...prev.remote, status: prev.remote.status === 'success' ? 'idle' : prev.remote.status }
+      })), 3000);
+    } catch (err) {
+      console.error('Remote auto-backup failed:', err);
+      setAutoBackupStatus(prev => ({ ...prev, remote: { ...prev.remote, status: 'error' } }));
+    } finally {
+      autoBackupInProgressRef.current = false;
+    }
+  };
+
+  const restoreFromAutoBackup = async (backupId) => {
+    try {
+      const record = await autoBackupDB.getBackup(backupId);
+      if (!record?.data?.data) throw new Error('Invalid backup record');
+      const { data } = record.data;
+      await restoreJoboOrThrow(data);
+      if (data.aiConfig) localStorage.setItem('day-planner-ai-config', JSON.stringify(data.aiConfig));
+      if (data.obsidianConfig) localStorage.setItem('day-planner-obsidian-config', JSON.stringify(data.obsidianConfig));
+      // Restoring replaces the FULL local state, so the vault sync cursors no
+      // longer describe it: the stale snapshot would diff the restored (older)
+      // rows as dirty and push them OVER the vault's newer rows, and the stale
+      // pull HWM would skip forever every vault row the backup lacks. Clear them
+      // so the post-reload cycle full-pulls and LWW-merges (never blind-pushes).
+      resetVaultSyncCursor();
+      applyEngineData(data);
+      // The notes write is asynchronous (IndexedDB); let it land first.
+      await flushDailyNotes();
+      window.location.reload();
+    } catch (err) {
+      alert(t('backup.restoreFailed', { error: err.message }));
+    }
+  };
+
+  const restoreFromRemoteBackup = async (filename) => {
+    try {
+      const provider = autoBackupProviders[autoBackupConfig.remote.provider];
+      if (!provider) throw new Error('No provider configured');
+      const backup = await provider.downloadBackup(autoBackupConfig.remote, filename);
+      if (!backup?.data) throw new Error('Invalid backup file');
+      await restoreJoboOrThrow(backup.data);
+      if (backup.data.aiConfig) localStorage.setItem('day-planner-ai-config', JSON.stringify(backup.data.aiConfig));
+      if (backup.data.obsidianConfig) localStorage.setItem('day-planner-obsidian-config', JSON.stringify(backup.data.obsidianConfig));
+      // Full-state replacement → invalidate the vault sync cursors (see
+      // restoreFromAutoBackup for the stale-snapshot/stale-HWM hazard).
+      resetVaultSyncCursor();
+      applyEngineData(backup.data);
+      await flushDailyNotes();
+      window.location.reload();
+    } catch (err) {
+      alert(t('backup.remoteRestoreFailed', { error: err.message }));
+    }
+  };
+
+  const loadAutoBackupHistory = async () => {
+    try {
+      // Ids, times and frequencies only: listBackups() loaded every retained
+      // payload (up to 66) just to draw this list (#2144). Restore fetches the
+      // one it needs with getBackup.
+      const localBackups = await autoBackupDB.listBackupMeta();
+      let remoteBackups = [];
+      if (autoBackupConfig.remote.enabled) {
+        try {
+          const provider = autoBackupProviders[autoBackupConfig.remote.provider];
+          if (provider) remoteBackups = await provider.listBackups(autoBackupConfig.remote);
+        } catch (err) {
+          console.error('Failed to list remote backups:', err);
+        }
+      }
+      setAutoBackupHistory({ local: localBackups, remote: remoteBackups });
+    } catch (err) {
+      console.error('Failed to load backup history:', err);
+    }
+  };
+
+  const deleteLocalAutoBackup = async (id) => {
+    await autoBackupDB.deleteBackup(id);
+    setAutoBackupHistory(prev => ({ ...prev, local: prev.local.filter(b => b.id !== id) }));
+  };
+
+  const deleteRemoteAutoBackup = async (filename) => {
+    const provider = autoBackupProviders[autoBackupConfig.remote.provider];
+    if (provider) {
+      await provider.deleteBackup(autoBackupConfig.remote, filename);
+      setAutoBackupHistory(prev => ({ ...prev, remote: prev.remote.filter(b => b.filename !== filename) }));
+    }
+  };
+
+  // Handle backup file selection
+  const handleBackupFileSelect = (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    setPendingBackupFile(file);
+    setShowBackupMenu(false);
+    setShowRestoreConfirm(true);
+    e.target.value = '';
+  };
+
+  // Write a backup payload's data section back into localStorage. Shared by
+  // the file-based restore (restoreBackup) and the folder-based restore
+  // (restoreFromBackupFolder); callers handle cursor reset + reload.
+  const applyBackupToLocalStorage = async (data) => {
+    // Device-scoped settings snapshot (present in folder/auto backups, absent
+    // from manual exports). Applied first so the explicit fields below — which
+    // carry their own normalization (habits/routines enable logic) — win any
+    // overlap.
+    if (data.deviceSettings) applyDeviceSettings(data.deviceSettings);
+    if (data.tasks) localStorage.setItem('day-planner-tasks', JSON.stringify(data.tasks));
+    if (data.unscheduledTasks) localStorage.setItem('day-planner-unscheduled', JSON.stringify(data.unscheduledTasks));
+    if (data.recycleBin) localStorage.setItem('day-planner-recycle-bin', JSON.stringify(data.recycleBin));
+    if (data.darkMode !== undefined) localStorage.setItem('day-planner-darkmode', JSON.stringify(data.darkMode));
+    {
+      // The theme preference comes back with the backup; an older backup that
+      // only carried light or dark restores that as an explicit choice.
+      const pref = restoredThemePref(data);
+      if (pref) localStorage.setItem(THEME_PREF_KEY, pref);
+    }
+    if (data.syncUrl !== undefined) localStorage.setItem('day-planner-sync-url', data.syncUrl);
+    if (data.taskCalendarUrl !== undefined) localStorage.setItem('day-planner-task-calendar-url', data.taskCalendarUrl);
+    if (data.taskCalendarAuth) localStorage.setItem('day-planner-task-calendar-auth', JSON.stringify(data.taskCalendarAuth));
+    if (data.icsCalendars) localStorage.setItem('day-planner-ics-calendars', JSON.stringify(data.icsCalendars));
+    if (data.primaryCalendarMeta) localStorage.setItem('day-planner-primary-cal-meta', JSON.stringify(data.primaryCalendarMeta));
+    if (data.completedTaskUids) localStorage.setItem('day-planner-task-completed-uids', JSON.stringify(data.completedTaskUids));
+    if (data.recurringTasks) localStorage.setItem('day-planner-recurring-tasks', JSON.stringify(data.recurringTasks));
+    if (data.routineDefinitions) localStorage.setItem('day-planner-routine-definitions', JSON.stringify(data.routineDefinitions));
+    if (data.selectedTags) localStorage.setItem('day-planner-selected-tags', JSON.stringify(data.selectedTags));
+    if (Array.isArray(data.hiddenProjects)) localStorage.setItem(HIDDEN_PROJECTS_KEY, JSON.stringify(data.hiddenProjects));
+    if (data.minimizedSections) localStorage.setItem('minimizedSections', JSON.stringify(data.minimizedSections));
+    if (data.cloudSyncConfig) localStorage.setItem('day-planner-cloud-sync-config', JSON.stringify(data.cloudSyncConfig));
+    if (data.reminderSettings) localStorage.setItem('day-planner-reminder-settings', JSON.stringify(data.reminderSettings));
+    if (data.use24HourClock !== undefined) localStorage.setItem('day-planner-use-24h-clock', JSON.stringify(data.use24HourClock));
+    if (data.weatherZip !== undefined) localStorage.setItem('day-planner-weather-zip', data.weatherZip);
+    if (data.weatherTempUnit !== undefined) localStorage.setItem('day-planner-weather-temp-unit', data.weatherTempUnit);
+    if (data.habits) localStorage.setItem('day-planner-habits', JSON.stringify(data.habits));
+    if (data.habitLogs) localStorage.setItem('day-planner-habit-logs', JSON.stringify(data.habitLogs));
+    if (data.eventNotes && typeof data.eventNotes === 'object' && !Array.isArray(data.eventNotes)) localStorage.setItem(EVENT_NOTES_KEY, JSON.stringify(data.eventNotes));
+    // If backup has habits data, always enable habits regardless of the backed-up toggle value
+    // (the toggle may have been incorrectly saved as false by an earlier bug)
+    const habitsEnabledVal = (data.habits && data.habits.filter(h => !h.archived).length > 0) ? true : (data.habitsEnabled ?? false);
+    localStorage.setItem('day-planner-habits-enabled', JSON.stringify(habitsEnabledVal));
+    // Same for routines
+    const hasRoutineDefs = data.routineDefinitions && Object.values(data.routineDefinitions).some(arr => arr.length > 0);
+    const routinesEnabledVal = hasRoutineDefs ? true : (data.routinesEnabled ?? false);
+    localStorage.setItem('day-planner-routines-enabled', JSON.stringify(routinesEnabledVal));
+    if (data.aiConfig) localStorage.setItem('day-planner-ai-config', JSON.stringify(data.aiConfig));
+    if (data.obsidianConfig) localStorage.setItem('day-planner-obsidian-config', JSON.stringify(data.obsidianConfig));
+    if (data.calendarFilter) localStorage.setItem('day-planner-calendar-filter', JSON.stringify(data.calendarFilter));
+    if (data.goals) localStorage.setItem('day-planner-goals', JSON.stringify(data.goals));
+    if (data.projects) localStorage.setItem('day-planner-projects', JSON.stringify(data.projects));
+    if (data.areas) localStorage.setItem('day-planner-areas', JSON.stringify(data.areas));
+    if (data.goalsProjectsEnabled !== undefined) localStorage.setItem('day-planner-goals-projects-enabled', JSON.stringify(data.goalsProjectsEnabled));
+    if (data.autoBackupConfig) localStorage.setItem('day-planner-auto-backup-config', JSON.stringify(data.autoBackupConfig));
+    // Onboarding flags: the Getting Started checklist can also be re-enabled
+    // from settings (key removed), so an explicit false must clear the key.
+    if (data.gettingStartedDismissed !== undefined) {
+      if (data.gettingStartedDismissed) localStorage.setItem('gettingStartedDismissed', 'true');
+      else localStorage.removeItem('gettingStartedDismissed');
+    }
+    if (data.onboardingProgress) localStorage.setItem('onboardingProgress', JSON.stringify(data.onboardingProgress));
+    // Daily notes live in IndexedDB (#2141): replace them, from the field or,
+    // for an older backup, from the localStorage key in its deviceSettings,
+    // and wait for the write before the caller reloads.
+    await restoreDailyNotesFromBackup(data);
+  };
+
+  // Restore data from backup file. Falls back to the staged pendingBackupFile
+  // (the confirm-modal flow, where this is wired directly as a click handler and
+  // therefore receives the click EVENT — hence the Blob check, not a default
+  // parameter); the welcome-modal restore passes the picked File directly since
+  // the app is empty there and needs no confirmation step.
+  const restoreBackup = (file) => {
+    const backupFile = file instanceof Blob ? file : pendingBackupFile;
+    if (!backupFile) return;
+
+    const reader = new FileReader();
+    reader.onload = async (e) => {
+      try {
+        const backup = JSON.parse(e.target.result);
+
+        // Validate structure
+        if (!backup.data || !backup.version) {
+          throw new Error('Invalid backup file format');
+        }
+
+        await restoreJoboOrThrow(backup.data);
+        await applyBackupToLocalStorage(backup.data);
+
+        // Full-state replacement → invalidate the vault sync cursors (see
+        // restoreFromAutoBackup for the stale-snapshot/stale-HWM hazard).
+        resetVaultSyncCursor();
+
+        // Reload app to reflect changes
+        // On Android WebView, use href assignment for a full reload; fall back to reload()
+        try {
+          window.location.href = window.location.href;
+        } catch {
+          window.location.reload();
+        }
+      } catch (err) {
+        alert(t('backup.restoreFailed', { error: err.message }));
+        setPendingBackupFile(null);
+        setShowRestoreConfirm(false);
+      }
+    };
+    reader.onerror = () => {
+      alert(t('backup.readFailedAndroid'));
+      setPendingBackupFile(null);
+      setShowRestoreConfirm(false);
+    };
+    reader.readAsText(backupFile);
+  };
+
+  // Restore from the folder backup's live file. Reuses the stored folder handle
+  // when permission can be (re-)granted, otherwise opens the folder picker —
+  // one dialog restores AND reconnects write-through. Used by the welcome
+  // modal's "Restore from a backup" and the Auto-Backup manager.
+  const restoreFromBackupFolder = async () => {
+    try {
+      const { payload } = await folderBackup.openForRestore();
+      if (!payload?.data) {
+        alert(t('backup.folderBackupNotFound', { filename: LIVE_BACKUP_FILENAME }));
+        return;
+      }
+      await restoreJoboOrThrow(payload.data);
+      await applyBackupToLocalStorage(payload.data);
+      // Re-arm folder backup after the reload regardless of what the backed-up
+      // config said — the user just restored from this folder, so keep writing
+      // to it. The handle is already persisted by openForRestore.
+      try {
+        const cfg = JSON.parse(localStorage.getItem('day-planner-auto-backup-config') || '{}');
+        cfg.folder = { snapshotFrequency: 'daily', ...cfg.folder, enabled: true };
+        localStorage.setItem('day-planner-auto-backup-config', JSON.stringify(cfg));
+      } catch { /* ignore */ }
+      // Full-state replacement → invalidate the vault sync cursors (see
+      // restoreFromAutoBackup for the stale-snapshot/stale-HWM hazard).
+      resetVaultSyncCursor();
+      window.location.reload();
+    } catch (err) {
+      if (err?.name === 'AbortError') return; // user cancelled the picker
+      alert(t('backup.folderRestoreFailed', { error: err.message }));
+    }
+  };
+
+  // Event feeds, the task calendar and the CalDAV completion writeback
+  // (hooks/useCalendarSync.js; the VTODO rewrite is utils/caldavTaskCompletion.js).
+  const { syncWithCalendar, syncTaskCalendar, syncTaskCompletionToCalDAV } = useCalendarSyncActions({
+    setTasks, syncUrl, setSyncUrl, primaryCalendarMeta, calendarUrlAuth, icsCalendars, setIcsCalendars,
+    syncRetentionDays, multiUserEnabled, taskCalendarUrl, setTaskCalendarUrl, taskCalendarAuth, setSyncNotification,
+  });
+
+  // Combined sync function that shows a single notification
+  const syncAll = async ({ silent = false } = {}) => {
+    const hasSyncTarget = hasNativeCalendar() ? !!taskCalendarUrl : !!(syncUrl || taskCalendarUrl || hasActiveIcsCalendars(icsCalendars));
+    if (!hasSyncTarget) {
+      if (!silent) setSyncNotification({ type: 'info', message: t('sync.enterTaskCalendarUrl') });
+      return;
+    }
+
+    setIsSyncing(true);
+    try {
+      const [calendarResult, taskResult] = await Promise.all([
+        syncWithCalendar(),
+        syncTaskCalendar()
+      ]);
+
+      // Track status and last synced time
+      const hasSuccess = calendarResult.success || taskResult.success;
+      const hasError = (calendarResult.error === 'calendar') || (taskResult.error === 'task-calendar');
+
+      if (hasSuccess) {
+        const now = new Date().toISOString();
+        setCalSyncLastSynced(now);
+        localStorage.setItem('day-planner-cal-sync-last-synced', now);
+      }
+      setCalSyncStatus(hasError ? 'error' : hasSuccess ? 'success' : null);
+
+      if (silent) return;
+
+      // Build notification message
+      const successes = [];
+      const errors = [];
+
+      if (calendarResult.success) {
+        successes.push(t('sync.eventsCount', { count: calendarResult.count }));
+        // Some feeds may still have failed even when the sync overall succeeded.
+        for (const name of calendarResult.failedFeeds || []) errors.push(t('sync.calendarNamed', { name }));
+      } else if (calendarResult.error === 'not-ical') {
+        if (!silent) setSyncNotification({ type: 'error', title: t('settings.calendarSync'), message: t('sync.notIcalError') });
+        setIsSyncing(false);
+        return;
+      } else if (calendarResult.error === 'calendar') {
+        errors.push(t('sync.calendarWord'));
+      }
+
+      if (taskResult.success) {
+        successes.push(t('sync.tasksCount', { count: taskResult.count }));
+      } else if (taskResult.error === 'task-calendar') {
+        errors.push(t('sync.taskCalendarWord'));
+      }
+
+      const urlUpdated = calendarResult.urlUpdated || taskResult.urlUpdated;
+      const lang = i18n.resolvedLanguage || i18n.language;
+      if (errors.length > 0 && successes.length === 0) {
+        setSyncNotification({ type: 'error', message: t('sync.syncFailedWith', { items: localizedList(errors, lang) }) });
+      } else if (errors.length > 0) {
+        setSyncNotification({ type: 'error', message: t('sync.syncPartial', { successes: localizedList(successes, lang), errors: localizedList(errors, lang) }) });
+      } else if (successes.length > 0) {
+        const urlNote = urlUpdated ? t('sync.urlAutoExportNote') : '';
+        setSyncNotification({ type: 'success', message: `${t('sync.syncSuccess', { items: localizedList(successes, lang) })}${urlNote}` });
+      }
+    } finally {
+      setIsSyncing(false);
+    }
+  };
+  syncAllRef.current = syncAll;
+
+  // Cloud sync functions
+  // The sync payload and apply (hooks/useSyncEngineData.js): every tier calls
+  // through the two closures the hook returns, built from the state below.
+  const { buildSyncPayload, applyEngineData } = useSyncEngineData({
+    allTodayRoutines, areas, bucketConfig, completedTaskUids, dailyNotes, dayWindowsRef, frameSets,
+    goals, goalsProjectsEnabled, gtdFrames, habitLogs, habits, habitsEnabled,
+    icsCalendars, joboRecordsRef, minimizedSections, multiUserEnabled, obsidianCompletionDates, obsidianConfig,
+    primaryCalendarMeta, projects, recurringTasks, recycleBin, removedTodayRoutineIds, routineCompletionTimestamps,
+    routineCompletions, routineDefinitions, routinesDate, routinesEnabled, syncUrl, taskCalendarUrl,
+    tasks, tasksLiveRef, unscheduledLiveRef, unscheduledOrderTimestamp, unscheduledTasks, use24HourClock,
+    users, weatherTempUnit, weatherZip, setAreas, setBucketConfig, setCompletedTaskUids,
+    setDailyNotes, setFrameSets, setGoals, setGoalsProjectsEnabled, setGtdFrames, setHabitLogs, setHabits,
+    setHabitsEnabled, setIcsCalendars, setMultiUserEnabled, setObsidianCompletionDates, setObsidianConfig, setPrimaryCalendarMeta,
+    setProjects, setRecurringTasks, setRecycleBin, setRemovedTodayRoutineIds, setRoutineCompletionTimestamps, setRoutineCompletions,
+    setRoutineDefinitions, setRoutinesDate, setRoutinesEnabled, setSyncUrl, setTaskCalendarAuth, setTaskCalendarUrl,
+    setTasks, setTodayRoutines, setUnscheduledOrderTimestamp, setUnscheduledTasks, setUse24HourClock, setUsers,
+    setWeatherTempUnit, setWeatherZip, applyingRemoteDataRef, suppressClearPendingRef, suppressCloudUploadRef, suppressTimestampRef,
+    applyRemoteDayWindows, applyRemoteJobo, stampTaskTimestamps,
+  });
+
+  // Refresh the engine's callback dereferences every render so they always
+  // see the latest closures over React state. The engine itself is stable
+  // (constructed once); only these references move.
+  engineCallbacksRef.current = {
+    buildPayload:       buildSyncPayload,
+    buildBackupPayload: buildAutoBackupPayload,
+    applyPayload:       applyEngineData,
+    syncRetentionDays,
+    multiUserEnabled,
+  };
+
+  // Flip cloudSyncInitialDoneRef once the engine reports a successful sync.
+  // (The pre-extraction code set this inside the download finally block; the
+  // engine fires onLastSyncedChange which updates cloudSyncLastSynced, so
+  // this effect runs on the same event.)
+  useEffect(() => {
+    if (cloudSyncLastSynced && !cloudSyncInitialDoneRef.current) {
+      cloudSyncInitialDoneRef.current = true;
+    }
+  }, [cloudSyncLastSynced, cloudSyncInitialDoneRef]);
+
+  // DeadlinePickerPopover extracted to src/components/DeadlinePickerPopover.jsx
+
+  // Morning dayGLANCE + Evening Reflection briefings live in useDailyBriefings;
+  // glance state stays owned by useVoiceAI above.
+  const {
+    generateMorningSummary, dismissMorningGlance,
+    generateEveningReflection, dismissEveningGlance,
+  } = useDailyBriefings({
+    aiConfig,
+    tasks, recurringTasks, unscheduledTasks,
+    goalsProjectsEnabled,
+    isVisibleForUser, getOverdueTasks,
+    setMorningGlanceText, setMorningGlanceLoading, setMorningGlanceError, setMorningGlanceDismissed,
+    setEveningGlanceText, setEveningGlanceLoading, setEveningGlanceError, setEveningGlanceDismissed,
+  });
+
+  // Clear AI suggestion when the form closes or switches to edit mode
+  useEffect(() => {
+    if (!showAddTask || mobileEditingTask) {
+      setTaskAISuggestion(null);
+      setTaskAISuggestionLoading(false);
+    }
+  }, [showAddTask, mobileEditingTask]);
+
+  // --- AI Task Suggestion (manually triggered) ---
+  const triggerTaskAISuggestion = useCallback(async () => {
+    const cleanedTitle = newTask.title.replace(/#\w+|@\S+|~\S+|%\d+|\^\S*/g, '').trim();
+    if (
+      cleanedTitle.length < 3 ||
+      !aiFeatureOn(aiConfig, 'durationEstimate')
+    ) return;
+    setTaskAISuggestion(null);
+    setTaskAISuggestionLoading(true);
+    try {
+      const result = await aiJSON(
+        taskSuggestSystemPrompt(),
+        taskSuggestUserPrompt({ title: cleanedTitle, existingTags: allTags }),
+        aiConfig
+      );
+      if (result && typeof result.duration === 'number') {
+        setTaskAISuggestion(result);
+      }
+    } catch {}
+    setTaskAISuggestionLoading(false);
+  }, [newTask.title, aiConfig, allTags]);
+
+  // --- Weekly AI Summary (enhanced weekly review) ---
+  const generateWeeklyAISummary = useCallback(async (stats) => {
+    if (!aiFeatureOn(aiConfig, 'weeklySummary')) return;
+    setWeeklyAILoading(true);
+    setWeeklyAIError('');
+    try {
+      const text = await aiComplete(weeklySummarySystemPrompt(), weeklySummaryUserPrompt(stats), aiConfig);
+      setWeeklyAISummary(text.trim());
+    } catch (err) {
+      setWeeklyAIError(err.message);
+    }
+    setWeeklyAILoading(false);
+  }, [aiConfig, setWeeklyAIError, setWeeklyAILoading, setWeeklyAISummary]);
+
+  // L — toggle Intent Activity Log
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      if (e.key !== 'l' && e.key !== 'L') return;
+      const tag = e.target.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || e.target.isContentEditable) return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      e.preventDefault();
+      setShowIntentActivityLog(prev => !prev);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [setShowIntentActivityLog]);
+
+  // Getting Started checklist - uses persistent progress tracking
+  const gettingStartedItems = useMemo(() => {
+    return [
+      { id: 'inbox', label: t('gettingStarted.items.inbox'), completed: onboardingProgress.hasAddedInboxTask },
+      { id: 'scheduled', label: t('gettingStarted.items.scheduled'), completed: onboardingProgress.hasAddedScheduledTask },
+      { id: 'drag', label: isMobile ? t('gettingStarted.items.dragMobile') : t('gettingStarted.items.dragDesktop'), completed: onboardingProgress.hasDraggedToTimeline },
+      { id: 'priority', label: t('gettingStarted.items.priority'), completed: onboardingProgress.hasSetPriority || onboardingProgress.hasAddedDeadline },
+      { id: 'notes', label: t('gettingStarted.items.notes'), completed: onboardingProgress.hasAddedNotes },
+      { id: 'tags', label: t('gettingStarted.items.tags'), completed: onboardingProgress.hasUsedTags },
+      { id: 'recurring', label: t('gettingStarted.items.recurring'), completed: onboardingProgress.hasCreatedRecurring },
+      { id: 'focus', label: t('gettingStarted.items.focus'), completed: onboardingProgress.hasUsedFocusMode },
+      { id: 'sync', label: t('gettingStarted.items.sync'), completed: onboardingProgress.hasSetupSync },
+      { id: 'optional', label: t('gettingStarted.items.optional'), completed: onboardingProgress.hasEnabledOptionalFeature },
+    ];
+    // t belongs in the deps: without it the memo holds the labels from whichever
+    // language was active when it last ran, so switching language in Settings
+    // would leave this list stranded in the old one.
+  }, [onboardingProgress, isMobile, t]);
+
+  const allGettingStartedComplete = gettingStartedItems.every(item => item.completed);
+  const gettingStartedCompleteCount = gettingStartedItems.filter(item => item.completed).length;
+
+
+  // Check if user has zero real tasks (for showing onboarding)
+  const hasZeroRealTasks = useMemo(() => {
+    const realScheduledTasks = tasks.filter(t => !t.isExample && !t.imported && isVisibleForUser(t));
+    const realInboxTasks = unscheduledTasks.filter(t => !t.isExample && isVisibleForUser(t));
+    return realScheduledTasks.length === 0 && realInboxTasks.length === 0 && recurringTasks.filter(t => !t.isExample).length === 0;
+  }, [tasks, unscheduledTasks, recurringTasks, isVisibleForUser]);
+
+  // Show onboarding when user has zero real tasks (and data is loaded, to prevent flash)
+  const showOnboarding = dataLoaded && !onboardingComplete && hasZeroRealTasks;
+  // Getting Started checklist — show until dismissed or all items complete
+  const showGettingStarted = dataLoaded && !gettingStartedDismissed && !allGettingStartedComplete;
+
+  useAppInit({
+    loadData, fetchAllDailyContent, setContentRotation,
+    dailyContentEnabled,
+    dataLoaded, hasZeroRealTasks,
+    hasCheckedInitialWelcome,
+    showWelcome, setShowWelcome,
+  });
+
+  // Columns for DayView — three 8-hour windows; the rule (and why rolling-24
+  // can be paused for today) is in utils/dayViewColumns.js.
+  const dayViewColumns = useMemo(
+    () => dayViewColumnsFor({ selectedDate, dayViewMode, rollingPausedOn: rollingDayPausedOn, now: currentTime, skipBlock: dayViewEffectiveSkip }),
+    [selectedDate, dayViewMode, rollingDayPausedOn, currentTime, dayViewEffectiveSkip]);
+  // The skipped blocks this page leaves out, for the header chip's count. Taken
+  // against the setting, not the effective skip, so it is empty only when
+  // nothing is skipped; the chip shows no count while the block is showing.
+  const dayViewSkippedBlocks = useMemo(
+    () => dayViewSkippedBlocksFor({ selectedDate, dayViewMode, rollingPausedOn: rollingDayPausedOn, now: currentTime, skipBlock: dayViewSkipBlock }),
+    [selectedDate, dayViewMode, rollingDayPausedOn, currentTime, dayViewSkipBlock]);
+  // Paged off the live rolling page onto today's calendar day: the header
+  // offers Today to return to it.
+  const dayViewRollingPaused = effectiveViewMode === 'day' && dayViewMode === 'rolling-24'
+    && dateToString(selectedDate) === dateToString(currentTime) && rollingDayPausedOn === dateToString(currentTime);
+
+  // Auto-select new tags when they appear (only truly new tags, not previously deselected ones)
+  const prevAllTagsRef = useRef(new Set(allTags));
+  useEffect(() => {
+    const prevTags = prevAllTagsRef.current;
+    const brandNewTags = allTags.filter(tag => !prevTags.has(tag));
+    if (brandNewTags.length > 0) {
+      setSelectedTags(prev => [...prev, ...brandNewTags.filter(t => !prev.includes(t))]);
+    }
+    prevAllTagsRef.current = new Set(allTags);
+  }, [allTags, setSelectedTags]);
+
+  // Expand recurring task templates into virtual task instances for visible dates.
+  // In week view, expand over the full week range (which may extend beyond visibleDates).
+  const expansionDayKey = dateToString(currentTime);
+  const expandedRecurringTasks = useMemo(() => {
+    if (recurringTasks.length === 0) return [];
+    // The range's anchors — the SCHED rolling window, TODAY, and TODAY + the
+    // widget projection horizon — are computed and tested in
+    // utils/recurringExpansionRange.js; the reasons live there.
+    const today = getTodayStr();
+    const { rangeStart, rangeEnd } = computeRecurringExpansionRange({
+      visibleDates, weekViewDates, monthViewRange, selectedDate, schedDaysShown, today: new Date(), weekStartDay,
+    });
+    return expandRecurringTasks(recurringTasks, { rangeStart, rangeEnd, today });
+    // expansionDayKey re-anchors the range when the day rolls with the app
+    // open; the body reads the clock itself.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [monthViewRange, recurringTasks, visibleDates, weekViewDates, selectedDate, schedDaysShown, weekStartDay, expansionDayKey]);
+  expandedRecurringTasksRef.current = expandedRecurringTasks;
+  // Do edits in the JOBO view join the same history; see useJoboUndo. It
+  // reads the live task lists to apply core's rule for restoring Completed.
+  const recordJoboUndo = useJoboUndo({
+    joboRecords, readJoboWorkingSet, recordJobo, pushUndoAction, t,
+    taskSources: { tasks, unscheduledTasks, expandedRecurringTasks, recurringTasks },
+  });
+
+  // Build today's non-overdue HG sessions for the reminder engine.
+  // Only sessions with an explicit scheduled time are included (skips time-unset sessions).
+  const hgSessionsForReminders = React.useMemo(() => {
+    if (!goalsProjectsEnabled) return [];
+    const todayStr = dateToString(new Date());
+    const nowMin = new Date().getHours() * 60 + new Date().getMinutes();
+    return getGlanceHGInstances(hgVisibleProjects, nowMin)
+      .filter(({ instance }) => !instance.isOverdue && instance.date === todayStr)
+      .flatMap(({ project, instance }) => {
+        const hg = project.hyperglance;
+        const effectiveTime = hg.scheduledTimeOverrides?.[instance.date] || hg.scheduledTime || '';
+        if (!effectiveTime || effectiveTime === '0:0') return [];
+        const [startH, startM] = effectiveTime.split(':').map(Number);
+        if (!Number.isFinite(startH) || !Number.isFinite(startM)) return [];
+        const allProjectTasks = [...tasks, ...unscheduledTasks].filter(isVisibleForUser);
+        const alreadyInstantiated = allProjectTasks.some(
+          t => t.projectId === project.id && t.hyperglanceSessionDate === instance.date
+        );
+        const taskCount = allProjectTasks.filter(
+          t => t.projectId === project.id && !t.archived && !t.completed
+        ).length + (alreadyInstantiated ? 0 : (hg.templateTasks?.length || 0));
+        return [{ id: project.id, title: project.title, date: instance.date, startMinutes: startH * 60 + startM, taskCount }];
+      });
+  }, [hgVisibleProjects, goalsProjectsEnabled, tasks, unscheduledTasks, isVisibleForUser]);
+
+  const {
+    activeReminders, setActiveReminders,
+    snoozeReminder,
+    dismissReminder,
+    dismissAllReminders,
+  } = useReminderEngine({
+    currentTime,
+    reminderSettings,
+    tasks,
+    expandedRecurringTasks,
+    hgSessions: hgSessionsForReminders,
+    isVisibleForUser,
+    playUISound,
+    pushUndo,
+    setTasks,
+    setRecurringTasks,
+    parseRecurringId,
+    setShowWeeklyReviewReminder,
+    weeklyReviewDismissedRef,
+    lastWeeklyReviewFiredRef,
+  });
+
+  // Native app: pick up pending actions (e.g. Mark Complete) from notification buttons.
+  // The native side stores the action in UserDefaults/SharedPreferences; we read it via getPendingAction()
+  // whenever the app comes back to the foreground (visibilitychange) or on first mount.
+  useEffect(() => {
+    if (!isNativeApp()) return;
+    const checkPending = () => {
+      const pending = nativeGetPendingAction();
+      if (!pending) return;
+      if (pending.action === 'voice_input') {
+        voiceAutoStartRef.current = true;
+        setShowVoiceInput(true);
+      } else if (pending.action === 'add_task') {
+        setShowAddTask(true);
+      } else if (pending.action === 'add_inbox_task') {
+        openNewInboxTask();
+      } else if (pending.action === 'share' && pending.text) {
+        // The shell hands over the whole text; the form still gets what it
+        // always got from Android, the first 500 characters.
+        sharedText.receive([pending.text], { taskLimit: ANDROID_SHARE_TITLE_CHARS });
+      } else if (pending.action === 'complete' && pending.taskId) {
+        toggleComplete(pending.taskId);
+      } else if (pending.action === 'focus-pause') {
+        setFocusTimerRunning(false);
+      } else if (pending.action === 'focus-resume') {
+        setFocusTimerRunning(true);
+      } else if (pending.action === 'focus-stop') {
+        exitFocusModeRef.current?.(false);
+      } else if (pending.action === 'snooze' && pending.taskId) {
+        triggerHaptic('light');
+        // Shift the task's start time forward by the snooze duration (default 15 min)
+        const snoozeMin = pending.minutes || 15;
+        const parsed = parseRecurringId(pending.taskId);
+        if (parsed) {
+          setRecurringTasks(prev => prev.map(t => {
+            if (t.id !== parsed.templateId) return t;
+            const exceptions = { ...(t.exceptions || {}) };
+            const baseStart = (exceptions[parsed.dateStr] || t).startTime || '0:00';
+            const newStart = minutesToTime(Math.min(timeToMinutes(baseStart) + snoozeMin, 23 * 60 + 45));
+            exceptions[parsed.dateStr] = { ...(exceptions[parsed.dateStr] || {}), startTime: newStart };
+            return { ...t, exceptions, lastModified: new Date().toISOString() };
+          }));
+        } else {
+          setTasks(prev => prev.map(t => {
+            if (String(t.id) !== String(pending.taskId)) return t;
+            const newStart = minutesToTime(Math.min(timeToMinutes(t.startTime || '0:00') + snoozeMin, 23 * 60 + 45));
+            return { ...t, startTime: newStart };
+          }));
+        }
+      }
+    };
+    const onVisibility = () => { if (document.visibilityState === 'visible') checkPending(); };
+    document.addEventListener('visibilitychange', onVisibility);
+    checkPending(); // also check immediately on mount
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Spotlight search results (utils/spotlightSearch.js). Daily notes are
+  // searched only while Obsidian is off: with the integration on, the app's
+  // copy is a retention-bounded mirror of the vault and Obsidian's own search
+  // is the right tool for what lives there (issue #1672).
+  const spotlightResults = useMemo(() => {
+    if (!showSpotlight || !spotlightQuery.trim()) return [];
+    return buildSpotlightResults({
+      query: spotlightQuery,
+      tasks,
+      nativeTasks: spotlightNativeTasks,
+      unscheduledTasks,
+      recurringTasks,
+      recycleBin,
+      dailyNotes: obsidianConfig?.enabled ? null : dailyNotes,
+      // Goals, projects and areas only while the feature is on (#2131).
+      ...(goalsProjectsEnabled ? { goals, projects, areas } : {}),
+      isVisibleForUser,
+    });
+  }, [showSpotlight, spotlightQuery, tasks, unscheduledTasks, recurringTasks, recycleBin, spotlightNativeTasks, dailyNotes, obsidianConfig?.enabled, goalsProjectsEnabled, goals, projects, areas, isVisibleForUser]);
+
+  // Today's agenda for the GLANCE section, and where its now marker goes
+  // (utils/todayAgenda.js). Past events excluded. getTodayStr reads the wall
+  // clock; currentTime is what re-runs it.
+  const todayAgenda = useMemo(() => buildTodayAgenda({
+    todayStr: getTodayStr(),
+    nowMinutes: currentTime.getHours() * 60 + currentTime.getMinutes(),
+    tasks, expandedRecurringTasks, unscheduledTasks, isVisibleForUser,
+  }), [tasks, unscheduledTasks, currentTime, expandedRecurringTasks, isVisibleForUser]);
+
+  // Compute "now" marker position and inbox gap nudge for DayGlance agenda
+  const agendaNowMarker = useMemo(() => buildAgendaNowMarker({
+    todayAgenda, now: currentTime, unscheduledTasks, isVisibleForUser,
+  }), [todayAgenda, currentTime, unscheduledTasks, isVisibleForUser]);
+
+  // GLANCEahead: compute tomorrow's preview data
+  const glanceAhead = useMemo(() => {
+    const tomorrow = new Date();
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    const tomorrowStr = dateToString(tomorrow);
+
+    // Gather tomorrow's tasks (regular + recurring)
+    const regularTasks = tasks.filter(t => t.date === tomorrowStr && !t.completed && !t.isExample && isVisibleForUser(t));
+    // Expand recurring tasks for tomorrow (series-level assignment → filter templates)
+    const recurringInstances = recurringTasks.filter(isVisibleForUser).flatMap(template => {
+      const occs = getOccurrencesInRange(template, tomorrowStr, tomorrowStr);
+      return occs.map(dateStr => {
+        const completed = (template.completedDates || []).includes(dateStr);
+        if (completed) return null;
+        const exception = template.exceptions?.[dateStr];
+        if (exception?.deleted) return null;
+        return {
+          id: `recurring-${template.id}-${dateStr}`,
+          title: exception?.title ?? template.title,
+          startTime: exception?.startTime ?? template.startTime,
+          duration: exception?.duration ?? template.duration,
+          color: exception?.color ?? template.color,
+          isAllDay: exception?.isAllDay ?? template.isAllDay ?? false,
+          imported: false,
+          date: dateStr,
+        };
+      }).filter(Boolean);
+    });
+    const allTasks = [...regularTasks, ...recurringInstances];
+    const userTasks = allTasks.filter(t => !t.imported || t.isTaskCalendar);
+    const calendarEvents = allTasks.filter(t => t.imported && !t.isTaskCalendar);
+    const deadlines = unscheduledTasks.filter(t => notBucketed(t) && t.deadline === tomorrowStr && !t.completed && !t.isExample && isVisibleForUser(t));
+    const scheduledItems = allTasks.filter(t => t.startTime && !t.isAllDay);
+
+    // First start time (earliest scheduled item)
+    let firstStartTime = null;
+    if (scheduledItems.length > 0) {
+      firstStartTime = scheduledItems
+        .map(t => t.startTime)
+        .sort((a, b) => a.localeCompare(b))[0];
+    }
+
+    // Committed hours (sum of durations of scheduled items)
+    const committedMinutes = scheduledItems.reduce((sum, t) => sum + (t.duration || 0), 0);
+
+    // Day label
+    const dayLabel = tomorrow.toLocaleDateString(i18n.language, { weekday: 'long' });
+    const dateLabel = tomorrow.toLocaleDateString(i18n.language, { weekday: 'long', month: 'short', day: 'numeric' });
+
+    return {
+      dayLabel,
+      dateLabel,
+      taskCount: userTasks.length,
+      eventCount: calendarEvents.length,
+      deadlineCount: deadlines.length,
+      firstStartTime,
+      committedMinutes,
+      isEmpty: allTasks.length === 0 && deadlines.length === 0,
+    };
+    // getOccurrencesInRange and dateToString are module-level imports, not
+    // reactive values, so they are intentionally not listed.
+  }, [tasks, recurringTasks, unscheduledTasks, isVisibleForUser]);
+
+  // Group tasks + recurring by date for O(1) lookups (avoids repeated O(n) scans)
+  // The tasks as the views read them: calendar events carry your note.
+  const tasksWithEventNotes = useMemo(() => applyEventNotes(tasks, eventNotes), [tasks, eventNotes]);
+  const tasksByDate = useMemo(() => {
+    const map = {};
+    for (const task of tasksWithEventNotes) {
+      if (!task.date || !isVisibleForUser(task)) continue;
+      if (!map[task.date]) map[task.date] = [];
+      map[task.date].push(task);
+    }
+    for (const task of expandedRecurringTasks) {
+      if (!task.date || !isVisibleForUser(task)) continue;
+      if (!map[task.date]) map[task.date] = [];
+      map[task.date].push(task);
+    }
+    return map;
+  }, [tasksWithEventNotes, expandedRecurringTasks, isVisibleForUser]);
+
+  // A date's tasks, as the day holds them (getTasksForDate: no filter, for
+  // scheduling, free time, the nudge, focus, the Day Dial and snapshots) and
+  // as the calendar shows them (getCalendarTasksForDate: the tag filter and
+  // the hidden projects, #2307). The calendar filter is display-only; the line
+  // between the two is hooks/useDayReads.js, and frames' free time is there
+  // too, so it is tested on the scheduling side of that line.
+  const calendarFilterMode = (isMobile || (isTablet && !isLandscape)) && mobileViewMode !== 'grid'
+    ? mobileViewMode : effectiveViewMode;
+  const calendarFilterDateStrs = useMemo(() => calendarFilterDates({
+    mode: calendarFilterMode, selectedDate, visibleDates, weekViewDates, dayViewColumns, monthViewRange,
+  }), [calendarFilterMode, selectedDate, visibleDates, weekViewDates, dayViewColumns, monthViewRange]);
+  const {
+    getTasksForDate, getCalendarTasksForDate, calendarHiddenCount,
+    getPrevDayTasks, computeAvailableSlots, dialFrameSlots,
+  } = useDayReads({ tasksByDate, filterForCalendar, routineOccupancy, calendarFilterDateStrs });
+
+  // JOBO slice 6: a date before today shows what was done
+  // (docs/jobo-past-days.md, src/jobo/pastDay.js). Only the views' own
+  // column and all-day reads take this; getTasksForDate stays as it is for
+  // its many other consumers (widgets, reminders, SCHED, JOBO itself). The
+  // ledger slices are memoized on the ledger alone, the resolver on the
+  // tasks, so a task edit does not re-project the ledger. Today takes the
+  // rule split at the NOW line. With JOBO off, or for later days, this is
+  // getCalendarTasksForDate exactly.
+  const pastDaySlices = useMemo(
+    () => (joboEnabled && Array.isArray(joboRecords) ? buildPastDaySlices(joboRecords) : null),
+    [joboEnabled, joboRecords],
+  );
+  const pastDayIndex = useMemo(
+    () => (pastDaySlices ? buildPastDayIndex({
+      slices: pastDaySlices,
+      taskLookup: [...tasks, ...unscheduledTasks, ...expandedRecurringTasks],
+      recurringTasks,
+    }) : null),
+    [pastDaySlices, tasks, unscheduledTasks, expandedRecurringTasks, recurringTasks],
+  );
+  // Today, split at the NOW line (hooks/useTodayEnded.js): recomputed only
+  // when a block ends or a task is completed, and held under a drag.
+  const { todayStr: nowTodayStr, todayEnded } = useTodayEnded({
+    pastDayIndex, currentTime, getTasksForDate, isVisibleForUser,
+    gestureActive: !!draggedTask || isResizing,
+  });
+  // The calendar filter (tags and hidden projects) holds a Do to the rule
+  // its task is held to: a Do carries the task's title and project.
+  const getDayDisplayForDate = useCallback((date, applyTagFilter = true) => pastDayDisplay({
+    dateStr: dateToString(date),
+    todayStr: nowTodayStr,
+    dayTasks: getCalendarTasksForDate(date, applyTagFilter),
+    index: pastDayIndex,
+    isVisibleForUser,
+    tagFilter: applyTagFilter ? filterForCalendar : null,
+    todayEnded,
+  }), [getCalendarTasksForDate, pastDayIndex, isVisibleForUser, filterForCalendar, nowTodayStr, todayEnded]);
+  // The pieces the previous date leaves on `date` after midnight, for the
+  // timelines (#2278): carried from the previous date as it is SHOWN, so a
+  // past night's block that gave way to its Do (JOBO slice 6) gives way on
+  // the next date too; `asPlanned` (JOBO's Plan side) reads the plan as it
+  // stood. utils/continuations.js continuationsForDate.
+  const getContinuationsForDate = useCallback((date, applyTagFilter = true, { asPlanned = false } = {}) => continuationsForDate(date, {
+    readShown: getDayDisplayForDate, readPlanned: getCalendarTasksForDate, applyTagFilter, asPlanned,
+  }), [getCalendarTasksForDate, getDayDisplayForDate]);
+  // SCHED's Do badge: a task's timed Do on its own date, from the same index
+  // (src/jobo/pastDay.js, doSessionsByTask). Cached per date for as long as
+  // the index stands, so a day's cards share one pass over its slices. Empty
+  // with JOBO off or the ledger not loaded, so the badge never shows then.
+  // A fresh cache whenever the index or the visibility rule changes: the
+  // dependencies are what invalidates it, not values read inside.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const doSessionsCache = useMemo(() => new Map(), [pastDayIndex, isVisibleForUser]);
+  const getDoSessionsForTask = useCallback((task) => {
+    if (!pastDayIndex || !task?.date || task.imported) return NO_DO_SESSIONS;
+    let byTask = doSessionsCache.get(task.date);
+    if (!byTask) {
+      byTask = doSessionsByTask({ dateStr: task.date, index: pastDayIndex, isVisibleForUser });
+      doSessionsCache.set(task.date, byTask);
+    }
+    return byTask.get(String(task.id)) || NO_DO_SESSIONS;
+  }, [pastDayIndex, doSessionsCache, isVisibleForUser]);
+
+  // --- GTD Frames: Instance computation + Available time calculation ---
+
+  // Get frame instances for a given date (which templates apply)
+  // Thin wrapper over the pure module. Ownership is applied HERE rather than
+  // inside it: frames carry ownerSyncId (single-owner), which the shared
+  // isVisibleForUser predicate does not understand, so the scoping cannot be
+  // delegated to a generic filter without leaking other members' frames.
+  // The frame sets go in whole (#2305): a set is only looked up by a frame's
+  // setId, and without them every set's frames would show on every date.
+  const getFrameInstancesForDate = useCallback(
+    (date) => frameInstancesForDate(
+      gtdFrames.filter(f => ownedBy(f, meUserSyncId)),
+      dateToString(date),
+      { frameSets },
+    ),
+    [gtdFrames, frameSets, ownedBy, meUserSyncId],
+  );
+
+  // --- Frame Nudge --- (must be after getFrameInstancesForDate and getTasksForDate)
+  const activeFrameForNudge = useMemo(() => {
+    const nowMin = currentTime.getHours() * 60 + currentTime.getMinutes();
+    const today = new Date();
+    const frame = getFrameInstancesForDate(today).find(f => {
+      const fStart = timeToMinutes(f.start);
+      const fEnd = timeToMinutes(f.end);
+      return nowMin >= fStart && nowMin < fEnd;
+    }) || null;
+    if (!frame) return null;
+    return { ...frame, minutesRemaining: timeToMinutes(frame.end) - nowMin };
+  }, [currentTime, getFrameInstancesForDate]);
+
+  const activeFrameNudgeKey = useMemo(() => {
+    const todayStr = dateToString(new Date());
+    return activeFrameForNudge
+      ? `${todayStr}-${activeFrameForNudge.frameId}`
+      : `${todayStr}-free`;
+  }, [activeFrameForNudge]);
+
+  // The eligibility rules and the answer check live in src/utils/frameNudge.js
+  // (pure, tested). A nudge the user asked for always ends visibly: a
+  // suggestion, an error, or a notice saying why there is none. Only the
+  // automatic nudge on entering a frame stays quiet when nothing fits.
+  const generateFrameNudge = useCallback(async (opts) => {
+    if (!aiFeatureOn(aiConfig, 'frameNudge')) return;
+    const auto = opts?.auto === true;
+    const nowMin = currentTime.getHours() * 60 + currentTime.getMinutes();
+    const today = new Date();
+
+    setFrameNudgeError('');
+    setFrameNudgeNotice('');
+    setFrameNudgeSuggestion(null);
+
+    const plan = planFrameNudge({
+      nowMin,
+      frames: getFrameInstancesForDate(today),
+      gapMinutes: agendaNowMarker.gapMinutes,
+      inboxTasks: unscheduledTasks.filter(t => notBucketed(t) && !t.completed && !t.isExample && isVisibleForUser(t)),
+      // The day as it holds, unfiltered: the calendar filter is display-only.
+      todayTasks: getTasksForDate(today),
+    });
+    if (plan.status !== 'ok') {
+      if (!auto && plan.status === 'no-fit') {
+        setFrameNudgeNotice(i18n.t('frames.nudgeNothingFits', { minutes: plan.effectiveMinutes }));
+      }
+      return;
+    }
+    const { frame: activeF, effectiveMinutes } = plan;
+    const candidates = plan.candidates.map(({ task: t, isInbox }) => ({
+      id: t.id, title: stripWikilinksAndTags(t.title), tags: extractTags(t.title), duration: t.duration || null, isInbox,
+    }));
+
+    setFrameNudgeLoading(true);
+    try {
+      const currentTimeStr = `${String(currentTime.getHours()).padStart(2, '0')}:${String(currentTime.getMinutes()).padStart(2, '0')}`;
+      const ctx = {
+        currentTimeStr,
+        activeFrame: {
+          label: activeF.label,
+          energyLevel: activeF.energyLevel,
+          minutesRemaining: effectiveMinutes,
+          tagAffinity: activeF.tagAffinity || [],
+        },
+        candidates,
+      };
+
+      const result = await aiJSON(frameNudgeSystemPrompt(), frameNudgeUserPrompt(ctx), aiConfig);
+      const suggestion = resolveFrameNudgeAnswer(result, candidates, effectiveMinutes);
+      if (suggestion) setFrameNudgeSuggestion(suggestion);
+      else if (!auto) setFrameNudgeNotice(i18n.t('frames.nudgeNoSuggestion'));
+    } catch {
+      setFrameNudgeError(i18n.t('frames.nudgeError'));
+    }
+    setFrameNudgeLoading(false);
+    // extractTags and stripWikilinksAndTags are module-level imports, not
+    // reactive values, so they are intentionally not listed.
+  }, [agendaNowMarker, aiConfig, currentTime, getFrameInstancesForDate, getTasksForDate, isVisibleForUser, unscheduledTasks]);
+
+  // Auto-trigger frame nudge when entering a new Frame
+  const prevFrameNudgeKeyRef = useRef(null);
+  useEffect(() => {
+    if (isTrayMode || !aiFeatureOn(aiConfig, 'frameNudge')) return;
+    if (myFrames.filter(f => f.enabled).length === 0) return;
+    if (activeFrameNudgeKey === prevFrameNudgeKeyRef.current) return;
+    prevFrameNudgeKeyRef.current = activeFrameNudgeKey;
+    // Only auto-fire when inside an active frame (not free time)
+    if (!activeFrameForNudge) return;
+    // Skip if the user already dismissed this key
+    if (frameNudgeDismissedKey === activeFrameNudgeKey) return;
+    generateFrameNudge({ auto: true });
+  }, [activeFrameNudgeKey, activeFrameForNudge, aiConfig, gtdFrames, frameNudgeDismissedKey, generateFrameNudge, myFrames]);
+
+  // Free time inside a frame (computeAvailableSlots) and the dial's frame
+  // slots (dialFrameSlots) come from useDayReads above.
+  const dialFramesForDate = useCallback((date) => getFrameInstancesForDate(date)
+    .map(f => ({ ...f, slots: dialFrameSlots(f, date) })), [getFrameInstancesForDate, dialFrameSlots]);
+
+  // "Make a task" from an unlinked Do: once the task form saves, link the Do
+  // to the new task (jobo/viewActions.js prepareDoLink), as one more step of
+  // the undo history. A Do that changed since the form opened stays as it is,
+  // and the toast says so.
+  const linkDoToNewTask = async (linkDo, taskId) => {
+    const next = prepareDoLink({ records: joboRecords, record: linkDo, taskId, now: Date.now() });
+    if (!next) { setUndoToast({ message: t('jobo.makeTaskNotLinked'), kind: 'warning' }); return; }
+    const before = joboRecords.find(record => record.id === linkDo.id) || null;
+    try {
+      const result = await recordJobo([next]);
+      if (result?.ok || result?.held) recordJoboUndo(before, next);
+      else setUndoToast({ message: t('jobo.makeTaskNotLinked'), kind: 'warning' });
+    } catch (err) {
+      console.error('[jobo] link failed:', err);
+      setUndoToast({ message: t('jobo.makeTaskNotLinked'), kind: 'warning' });
+    }
+  };
+
+  const {
+    setDeadline,
+    postponeDeadlineTask,
+    clearDeadline,
+    addTask,
+    openNewTaskForm,
+    openNewAllDayTask,
+    openNewInboxTask,
+    changeTaskColor,
+    setTaskEnergy,
+    updateTaskNotes,
+    updateRecurringTemplate,
+    updateRecurrencePattern,
+    updateRecurrenceEndCondition,
+    toggleComplete,
+    postponeTask,
+    moveToInbox,
+    addSubtask,
+    toggleSubtask,
+    deleteSubtask,
+    updateSubtaskTitle,
+    moveToRecycleBin,
+    deleteRecurringInstance,
+    recordDeletedTaskTombstone,
+    scheduleTaskAtNextSlot,
+    manuallyScheduleTask,
+    scheduleDeadlineTaskAt,
+    hgCompleteTask,
+    focusCompleteTask,
+    focusUpdateTaskNotes,
+    focusAddSubtask,
+    focusToggleSubtask,
+    focusDeleteSubtask,
+    focusUpdateSubtaskTitle,
+    focusMoveSubtask,
+    moveSubtask,
+  } = useTaskActions({
+    tasks, setTasks, setEventNote,
+    unscheduledTasks, setUnscheduledTasks,
+    recurringTasks, setRecurringTasks,
+    recycleBin, setRecycleBin,
+    completedTaskUids, setCompletedTaskUids,
+    selectedDate,
+    onboardingProgress, setOnboardingProgress,
+    pushUndo,
+    playUISound,
+    parseRecurringId,
+    getAdjustedTimeForImportedConflicts,
+    newTask, setNewTask,
+    setShowAddTask,
+    setShowRecurrencePicker,
+    expandedNotesTaskId, setExpandedNotesTaskId,
+    setSyncNotification,
+    setUndoToast,
+    setShowColorPicker,
+    setShowDeadlinePicker,
+    recurringDeleteConfirm, setRecurringDeleteConfirm,
+    hoverPreviewTime, hoverPreviewDate, setHoverPreviewTime, setHoverPreviewDate,
+    swipeSchedulingInboxTaskId,
+    syncTaskCompletionToCalDAV,
+    computeAvailableSlots,
+    activeFrameNudgeKey, setFrameNudgeDismissedKey,
+    frameScheduleModal, setFrameScheduleModal,
+    focusBlockTasks, setFocusBlockTasks,
+    focusCompletedTasks, setFocusCompletedTasks,
+    isFocusSettlementPending: () => focusDoRef.current?.isPending(),
+    onTaskMadeFromDo: linkDoToNewTask,
+    exitFocusModeRef,
+    playFocusSound,
+    getObsidianTaskMeta: obsidianConfig?.enabled && obsidianVaultHandleRef.current
+      // Creation-time identity — gated by the read/write release split: dg
+      // block id on the write release, legacy content-derived id on the read
+      // release. See obsidian.js buildNewObsidianTaskMeta and
+      // utils/obsidianWritePolicy.js.
+      // A task created under a project carries `[project:: …]` on its line
+      // from the first write (companion §4.3, ruling G as amended); the
+      // identity derives from the line as written.
+      ? (rawTitle, projectId, createdProject = null) => {
+          // A project created with the task is not in `projects` until the
+          // next render, so addTask hands it over.
+          const project = createdProject?.id === projectId ? createdProject
+            : projectId ? projects.find(pr => pr.id === projectId) : null;
+          // A task born under a LINKED project is placed in the project
+          // note by the writeback's placement step (companion §4.3, project
+          // routing); the tagged daily-note line would only be moved a
+          // moment later.
+          if (project?.obsidianNotePath && !project.obsidianNoteMissingAt) return null;
+          return buildNewObsidianTaskMeta(
+            withProjectMetadata(rawTitle, projectRefFor(project)),
+            new Date().toISOString().split('T')[0]);
+        }
+      : null,
+    onWriteObsidianTask: obsidianConfig?.enabled && obsidianVaultHandleRef.current
+      ? (task) => {
+          const todayStr = new Date().toISOString().split('T')[0];
+          const heading = obsidianConfig.taskHeading || localizedTaskHeading;
+          // Bridge stream (Phase 6): the same append as a semantic intent.
+          // applyBridgeIntent dedupes on the task's ^dg- block id, so a
+          // paired vault copy converges whichever side appends first.
+          const queued = emitBridgeIntent('task_append', {
+            path: (obsidianConfig.dailyNotesPath ? `${obsidianConfig.dailyNotesPath.replace(/\/+$/, '')}/` : '')
+              + dailyNoteFilename(todayStr, obsidianConfig?.dailyNotePattern || 'yyyy-MM-dd'),
+            date: todayStr,
+            task,
+            heading,
+            template: dailyNoteTemplate,
+          });
+          // Arbitration (§3.2): plugin authoritative → the intent is the
+          // write; the appended line lands via the plugin, and the task's
+          // identity (creation-time ^dg- id, buildNewObsidianTaskMeta)
+          // round-trips through the observation exactly as it does through
+          // a scan. A DROPPED emit surfaces: unlike a task-state change,
+          // nothing re-emits an append, so a silent drop here would leave
+          // the task app-only with no signal at all.
+          if (isStreamPosture(bridgeHeartbeatRef.current)) {
+            if (!queued) {
+              setObsidianSyncError(`Task "${stripWikilinks(task.title)}" was not written to your vault: the bridge queue is unavailable.`);
+              setObsidianSyncStatus('error');
+            }
+            return;
+          }
+          // Direct tier: the failure surfaces exactly like the dropped emit
+          // above (audit fix M3; utils/obsidianDirectWrites.js) — a task the
+          // vault never received must not sit tagged and silent.
+          appendTaskDirect({
+            handle: obsidianVaultHandleRef.current,
+            dailyNotesPath: obsidianConfig.dailyNotesPath || '',
+            dateStr: todayStr,
+            task,
+            heading,
+            template: dailyNoteTemplate,
+            pattern: obsidianConfig?.dailyNotePattern || 'yyyy-MM-dd',
+            onFailure: (message) => { setObsidianSyncError(message); setObsidianSyncStatus('error'); },
+          });
+        }
+      : null,
+    addProject, goals, areas, projects,
+  });
+  const focusDo = useFocusDo({
+    enabled: joboEnabled, loaded: joboLoaded, writable: joboWritable,
+    records: joboRecords, recordJobo,
+    resolveBlock: block => block.flatMap(original => {
+      const found = resolveTaskRef(original.id, { tasks, unscheduledTasks, recurringTasks, recycleBin });
+      if (!found || found.where === 'deleted' || found.task.completed) return [];
+      // getTasksForDate includes occurrence exceptions and duration, whereas
+      // the lightweight task-link resolver deliberately omits duration.
+      if (original.recurringTemplateId != null) {
+        return getTasksForDate(new Date(original.date + 'T12:00:00')).filter(task => task.id === original.id && !task.completed);
+      }
+      return [found.task];
+    }),
+    complete: actionId => {
+      const found = resolveTaskRef(actionId, { tasks, unscheduledTasks, recurringTasks, recycleBin });
+      if (!found || found.where === 'deleted' || found.task.completed || focusCompletedTasks.has(found.task.id)) return null;
+      return { allCompleted: focusCompleteTask(found.task.id, { exitWhenDone: false, fromSettlement: true }), completedActionId: found.task.id };
+    },
+  });
+  focusDoRef.current = focusDo;
+  const focusReviewId = focusDo.review?.capture.id;
+  useEffect(() => {
+    // A tray/Stream Deck stop can happen while the main window is hidden.
+    // Bring its existing Focus dialog forward for attribution, without a new wire format.
+    if (focusReviewId) window.electronAPI?.openMainAt?.({ action: 'focus-mode' });
+  }, [focusReviewId]);
+  // Keep a stable ref so the foreground handler (defined earlier in the component)
+  // can call openNewInboxTask without needing it in its closure.
+  openNewInboxTaskRef.current = openNewInboxTask;
+  openNewTaskFormRef.current = openNewTaskForm;
+
+  // Wire up TDZ-safe refs for useDragDrop (see refs declared before the hook call).
+  moveToRecycleBinRef.current = moveToRecycleBin;
+  clearDeadlineRef.current = clearDeadline;
+  moveToInboxRef.current = moveToInbox;
+
+  // Voice input pipeline (record -> transcribe -> AI-parse -> apply) lives in
+  // useVoiceInput; voice state and refs stay owned by useVoiceAI above. Called
+  // here because voiceApplyAllChanges needs moveToRecycleBin from useTaskActions.
+  const {
+    voiceStartRecording, voiceStopRecording,
+    voiceParseWithAI, voiceApplyAllChanges,
+    voiceHasTranscription,
+    buildTaskContextForAI, resolveTaskMatch,
+  } = useVoiceInput({
+    aiConfig, allTags, colors,
+    tasks, setTasks,
+    unscheduledTasks, setUnscheduledTasks,
+    setRecurringTasks,
+    projects,
+    isVisibleForUser,
+    pushUndo, moveToRecycleBin,
+    showVoiceInput, setShowVoiceInput,
+    voiceCanRecord,
+    voiceTranscript, setVoiceTranscript,
+    voiceIsRecording, setVoiceIsRecording,
+    voiceIsTranscribing, setVoiceIsTranscribing,
+    voiceParsedTasks, setVoiceParsedTasks,
+    voiceParsedEdits, setVoiceParsedEdits,
+    setVoiceIsParsing, setVoiceParseError,
+    voiceEditingParsed, setVoiceEditingParsed,
+    voiceManualMode, setVoiceManualMode,
+    setVoiceMicError,
+    voiceRecorderRef, voiceAudioChunksRef, voiceAutoStartRef,
+    voiceAllTagsRef, voiceBuildTaskContextRef, voiceResolveTaskMatchRef,
+  });
+
+  // Archiving/unarchiving IS a modification, so it must bump lastModified — the
+  // sync engines resolve tasks by whole-entity last-writer-wins, so without a
+  // fresh timestamp the archived copy loses to any newer non-archived copy from
+  // another device and `archived` is silently dropped (habits already stamp on
+  // archive; tasks didn't). The stamp also lets an unarchive propagate instead of
+  // being clobbered by a stale archived:true elsewhere.
+  const archiveInboxTask = (id) => {
+    // Completed tasks only, as the row offers it: an open task is never archived.
+    setUnscheduledTasks(prev => prev.map(t => t.id === id && t.completed ? { ...t, archived: true, lastModified: new Date().toISOString() } : t));
+  };
+  const restoreArchivedInboxTask = (id) => {
+    setUnscheduledTasks(prev => prev.map(t => t.id === id ? { ...t, archived: false, lastModified: new Date().toISOString() } : t));
+  };
+  // The missing-project badge's Unlink (components/MissingProjectBadge.jsx): the
+  // user's own edit, so it stamps and wins last-writer-wins. Never automatic: a
+  // project absent from this device's list is not evidence it was deleted
+  // (utils/referentialIntegrity.js).
+  const unlinkMissingProject = (id) => {
+    setUnscheduledTasks(prev => prev.map(t => {
+      if (t.id !== id || !t.projectId) return t;
+      const { projectId: _missing, ...rest } = t;
+      return { ...rest, lastModified: new Date().toISOString() };
+    }));
+  };
+
+  // Demote an Inbox task to the Bucket List (first list). Strips deadline and
+  // priority — the Bucket is deliberately pressure-free — so this goes through
+  // undo rather than trying to restore them on promote.
+  const sendTaskToBucket = (taskId) => {
+    const task = unscheduledTasks.find(t => t.id === taskId);
+    if (!task) return;
+    const said = pushUndo({ key: 'toBucket', taskId });
+    setUnscheduledTasks(prev => prev.map(t => t.id === taskId ? demoteToBucket(t) : t));
+    setUndoToast({ message: said, actionable: true });
+  };
+
+  // Focus mode availability: current task or back-to-back block >= 45 min
+  // remaining (utils/focusBlock.js), over the day as it holds: focus is about
+  // what is actually scheduled now, whatever the calendar filter shows.
+  const focusModeAvailable = useMemo(() => {
+    const now = currentTime;
+    return focusModeAvailableAt(getTasksForDate(now), now.getHours() * 60 + now.getMinutes());
+    // getTasksForDate already tracks tasks/expandedRecurringTasks (via
+    // tasksByDate), so it is the single correct dependency here.
+  }, [currentTime, getTasksForDate]);
+  focusModeAvailableRef.current = focusModeAvailable;
+
+  // ── Electron desktop bridge ──────────────────────────────────────────────
+  // Pushes lightweight state snapshots to the Electron WebSocket server and
+  // routes commands from connected clients (Stream Deck, etc.) back into the app.
+  const todayHGSessions = useMemo(() => {
+    if (!goalsProjectsEnabled) return [];
+    const todayStr = getTodayStr();
+    const nowMin = currentTime.getHours() * 60 + currentTime.getMinutes();
+    return getGlanceHGInstances(hgVisibleProjects, nowMin)
+      .map(({ project, instance }) => {
+        const hg = project.hyperglance;
+        const effectiveTime = hg.scheduledTimeOverrides?.[instance.date] || hg.scheduledTime || '';
+        const duration = hg.scheduledDurationOverrides?.[instance.date] || hg.scheduledDuration || 60;
+        const reachable = isHGSessionReachable(instance, hg, currentTime);
+        return { id: project.id, title: project.title, colorHex: hg.color || '#4f46e5', startTime: effectiveTime, duration, isOverdue: instance.isOverdue, date: instance.date, reachable, isHGSession: true };
+      })
+      .filter(s => !s.isOverdue && s.date === todayStr && s.startTime);
+  }, [goalsProjectsEnabled, hgVisibleProjects, currentTime]);
+
+  // MCP read bridge (docs/mcp-server-spec.md §10 Phase 2): answers main-process
+  // data requests from live state. Inert in the tray popup and outside Electron.
+  // Deliberately its own hook + tested pure model (@glance-apps/dayglance-mcp),
+  // NOT part of useElectronBridge — see the §11 risk register.
+  //
+  // The state it answers from is assembled by buildMcpReadState, the same
+  // function a GLANCEvault-client host assembles its state with (#2280), so
+  // the two cannot scope or date anything differently. It is handed the
+  // UNSCOPED slices under their sync-payload names and does the scoping
+  // itself; the comments below say what each slice is for.
+  const mcpReadState = useMemo(() => buildMcpReadState({
+    tasks,
+    recurringTasks,
+    unscheduledTasks,
+    // ROUTINES (read-only). Every member's placed routines: buildMcpReadState
+    // scopes them by owner. This is not a tidiness point: routines carry
+    // ownerSyncId, and isVisibleForUser (the filter every other slice relies
+    // on) tests assignedUserSyncIds, which a routine does not have, so it
+    // returns true for every member's routines. The scoping has to happen
+    // before the read model, or another member's routines leak onto this
+    // user's MCP read surface.
+    todayRoutines: allTodayRoutines,
+    routinesDate,
+    routineCompletions,
+    routinesEnabled,
+    // FRAMES (read-only). Every member's frames, scoped by owner the same way
+    // and for exactly the same reason as routines above.
+    gtdFrames,
+    // Frame sets (#2305): which frames apply on a date. Unscoped is fine, a
+    // set is only looked up by a frame's setId.
+    frameSets,
+    // Bulk undo moves undone creates to the recycle bin (the UI's own delete
+    // shape), so the undo path needs the current bin to append to.
+    recycleBin,
+    goals,
+    projects,
+    // Areas back dayglance_list_areas and the area fields on goals (2026-10-04).
+    areas,
+    // Read-only: the day's note rides get_day; the Bucket List has its own tool.
+    dailyNotes,
+    bucketConfig,
+    // Multi-user: the roster backs list_users and assignee validation in the
+    // renderer; the flag is pushed to main to gate the tool schemas.
+    users,
+    multiUserEnabled,
+  }, {
+    // Today per the ticking clock, on this device's own (the user's) clock:
+    // the read model requires that routinesDate really is today before
+    // reporting routines (the date guard in buildRoutineBlocks), and clips
+    // today's frame availability to the current minute. No time zone: a host
+    // on a server passes the user's.
+    now: currentTime,
+    // Whose read surface this is: owner scoping and isVisibleForUser.
+    userSyncId: meUserSyncId,
+    // Phase 4 week resource honors the user's week-start setting (0=Sunday).
+    weekStartDay,
+  }), [
+    tasks, recurringTasks, unscheduledTasks, allTodayRoutines, routinesDate, routineCompletions,
+    routinesEnabled, gtdFrames, frameSets, recycleBin, goals, projects, areas, dailyNotes, bucketConfig, users,
+    multiUserEnabled, currentTime, meUserSyncId, weekStartDay,
+  ]);
+  useMcpBridge(mcpReadState, {
+    // Write setters (Phase 3): handleMcpWrite applies the canonical shapes
+    // from src/utils/taskMutations.js through these — the same store layer
+    // every UI edit uses, so sync, tombstones, and tray:data-changed engage
+    // identically (spec §3.1 r5).
+    setTasks,
+    setUnscheduledTasks,
+    setRecurringTasks,
+    setRecycleBin,
+    // Goals and projects (2026-10-04): the list setters for creates and field
+    // edits, and the hook's deletes for undoing an MCP create, so the sync
+    // tombstone the UI's delete writes is written here too.
+    setGoals,
+    setProjects,
+    deleteGoal,
+    deleteProject,
+  }, {
+    // A linked goal's or project's description lives in its Obsidian note
+    // (2026-10-04): the MCP reads and writes it through the planner's own
+    // section loader and save, and says whether a write landed in the file
+    // or was queued for the plugin.
+    loadNoteDescription,
+    saveNoteDescription,
+    noteWriteMode: () => (isStreamPosture(bridgeHeartbeatRef.current) ? 'queued' : 'written'),
+  });
+
+  useElectronBridge({
+    todayAgenda,
+    currentTime,
+    tasks,
+    expandedRecurringTasks,
+    isVisibleForUser,
+    todayHGSessions,
+    focusModeAvailable,
+    showFocusMode,
+    focusPhase,
+    focusTimerSeconds,
+    focusTimerRunning,
+    focusCycleCount,
+    focusWorkMinutes,
+    focusBreakMinutes,
+    focusLongBreakMinutes,
+    focusShowSettings,
+    focusShowStats,
+    focusBlockTasks,
+    focusCompletedTasks,
+    enterFocusModeRef,
+    exitFocusModeRef,
+    startFocusTimerRef,
+    dismissFocusStats,
+    skipFocusPhase,
+    setFocusLongBreakMinutes,
+    setFocusWorkMinutes,
+    setFocusBreakMinutes,
+    focusCompleteTask,
+    hgCompleteTask,
+    toggleComplete,
+    // HyperGLANCE
+    showHyperGlanceMode,
+    hyperGlanceProjectId,
+    hyperGlanceSessionDate,
+    hgTimerSeconds,
+    hgTimerRunning,
+    hgTimerPhase,
+    hgWorkMinutes,
+    hgBreakMinutes,
+    hgLongBreakMinutes,
+    hgCycleCount,
+    hgShowSettings,
+    hgCompleted,
+    startHyperGlanceTimer,
+    skipHyperGlancePhase,
+    setHgWorkMinutes,
+    setHgBreakMinutes,
+    setHgLongBreakMinutes,
+    enterHyperGlanceMode,
+    exitHyperGlanceMode,
+    setHgCompleted,
+    activeHabits,
+    getTodayHabitCount,
+    habitsEnabled,
+    incrementHabit,
+    setHabitCount,
+    todayRoutines,
+    routineCompletions,
+    toggleRoutineCompletion,
+    use24HourClock,
+    goals,
+    projects,
+    unscheduledTasks,
+    setUnscheduledTasks,
+    setTasks,
+    moveToRecycleBin,
+    clearDeadline,
+    postponeTask,
+    goalsProjectsEnabled,
+    goToDate,
+    goToOverdueTask,
+    scrollToHour,
+    activeReminders,
+    snoozeReminder,
+    dismissReminder,
+    setShowRescheduleModal,
+    setRescheduleResults,
+    setRescheduleError,
+    openRoutinesDashboardRef,
+    setShowFramesModal,
+    setFramesModalTab,
+    setEditingFrame,
+    setShowHabitModal,
+  });
+
+  // Bumped by a timer set inside the snapshot effect to re-push at the next
+  // block boundary (advances the Up Next widget / Live Activity label while
+  // the app is open).
+  const [widgetSnapshotTick, setWidgetSnapshotTick] = useState(0);
+  // Content fingerprint of the last snapshot actually sent across the bridge, so
+  // an unchanged one is not re-pushed. Empty on mount, so the first push after a
+  // launch or reload always goes through and the widget is never left holding
+  // whatever the previous process left behind.
+  const lastWidgetSnapshotRef = useRef('');
+
+  // ── Projected days for the day-keyed widget snapshot ─────────────────────
+  // today+1 … today+N, each built by utils/widgetDayProjection.js from the
+  // same helpers today uses, so a widget can switch days at midnight with the
+  // app in the background (docs/widget-background-refresh-plan.md, iOS-A /
+  // Android-A). Memoized on the DATA, deliberately not on currentTime: the
+  // snapshot effect below re-runs on the 15-second tick, and rebuilding three
+  // days of sections, sky and dial on every tick would quadruple its work for
+  // nothing — a projected day has no clock in it. The day key rolls the memo
+  // at midnight; a foregrounded app then also reloads at 00:00:30
+  // (utils/midnightRefresh.js).
+  const widgetTodayKey = dateToString(currentTime);
+  // The widget's own device-calendar fetch over the whole month window, so the
+  // snapshot has device events for days nothing on screen has loaded
+  // (hooks/useWidgetNativeEvents.js); widgetTasksForDate swaps them in.
+  const widgetNative = useWidgetNativeEvents({
+    enabled: dataLoaded && (isNativeAndroid() || isNativeIOS()) && hasNativeCalendar(),
+    todayKey: widgetTodayKey, weekStartDay, calendarFilter, nativeCalendarKey,
+  });
+  const widgetTasksForDate = useCallback(
+    (date) => widgetDayTasks(dateToString(date), getTasksForDate(date), widgetNative),
+    [getTasksForDate, widgetNative],
+  );
+  const projectedWidgetDays = useMemo(() => {
+    if (!dataLoaded) return [];
+    if (!isNativeAndroid() && !isNativeIOS()) return [];
+    const today = new Date(widgetTodayKey + 'T12:00:00');
+    const projectNameFor = (task) => (goalsProjectsEnabled && task.projectId)
+      ? (projects.find(p => p.id === task.projectId)?.title || '')
+      : '';
+    const allTasksCombined = [...tasks, ...unscheduledTasks].filter(isVisibleForUser);
+    const visibleProjects = projects.filter(isVisibleForUser);
+    const visibleGoals = goals.filter(isVisibleForUser);
+    const coords = getStoredWeatherCoords();
+    return projectionDates(today).map((date) => {
+      const dateStr = dateToString(date);
+      const prev = new Date(date);
+      prev.setDate(prev.getDate() - 1);
+      const due = goalsProjectsEnabled
+        ? buildWidgetDueOn({ goals: visibleGoals, projects: visibleProjects, tasks: allTasksCombined, dateStr })
+        : { goals: [], projects: [] };
+      return buildProjectedDay({
+        date,
+        dateStr,
+        dateLabel: formatLocalizedDate(date, { weekday: 'short', month: 'short', day: 'numeric' }),
+        dayTasks: widgetTasksForDate(date),
+        prevDayTasks: widgetTasksForDate(prev),
+        deadlineTasks: unscheduledTasks.filter(t => notBucketed(t) && t.deadline === dateStr && !t.completed && !t.isExample && isVisibleForUser(t)),
+        frames: getFrameInstancesForDate(date),
+        frameAvailableMinutes: (frame) => computeAvailableSlots(frame, date).reduce((sum, slot) => sum + slot.minutes, 0),
+        dialFrames: dialFramesForDate(date),
+        dayWindow: getDayWindow(dateStr),
+        coords,
+        goalsDue: due.goals,
+        projectsDue: due.projects,
+        projectNameFor,
+      });
+    });
+    // `t` stands in for the locale, which formats dateLabel. `weather` stands
+    // in for the stored coords: useWeather persists them right before it
+    // sets the forecast, so a geocode that lands after mount re-projects the
+    // days WITH a sky instead of leaving them skyless until a task changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    dataLoaded, widgetTodayKey, widgetTasksForDate, getFrameInstancesForDate, computeAvailableSlots, dialFramesForDate, getDayWindow,
+    tasks, unscheduledTasks, goals, projects, goalsProjectsEnabled, isVisibleForUser, t, weather,
+  ]);
+
+  // ── Six-week month window for a month-grid widget ────────────────────────
+  // Bars only (utils/widgetMonthWindow.js): the week containing today plus
+  // five more, and a one-week rollover tail because nothing republishes it at
+  // midnight with the app in the background. Same day key as the projection,
+  // so a foregrounded app rolls it at midnight; not keyed on currentTime.
+  const widgetMonthWindow = useMemo(() => {
+    if (!dataLoaded) return null;
+    if (!isNativeAndroid() && !isNativeIOS()) return null;
+    return buildWidgetMonthWindow({
+      today: new Date(widgetTodayKey + 'T12:00:00'),
+      weekStartDay,
+      tasksForDate: widgetTasksForDate,
+      deadlinesForDate: (dateStr) => unscheduledTasks.filter(t => notBucketed(t) && t.deadline === dateStr && !t.completed && !t.isExample && isVisibleForUser(t)),
+      // Routines exist for today only; both halves of the date guard are the
+      // ones buildRoutineBlocks (agenda-core's routineBlocks.js) explains.
+      // Completion rides along for the extra-large widget's agenda, which
+      // draws a done routine the way SCHED draws a done task.
+      routinesForDate: (dateStr) => (routinesEnabled && routinesDate === dateStr && widgetTodayKey === dateStr)
+        ? todayRoutines.map(r => ({ ...r, completed: !!routineCompletions?.[r.id] }))
+        : [],
+    });
+  }, [
+    dataLoaded, widgetTodayKey, weekStartDay, widgetTasksForDate, unscheduledTasks, isVisibleForUser,
+    routinesEnabled, routinesDate, todayRoutines, routineCompletions,
+  ]);
+
+  // ── GLANCElauncher snapshot ──────────────────────────────────────────────
+  // The launcher's read model (utils/launcherSnapshot.js), pushed to the
+  // native store on the same trigger as the widget snapshot and served by the
+  // LauncherProvider (docs/launcher-integration.md). Android only: the
+  // launcher is an Android app. Pushed only when the content changed.
+  useEffect(() => {
+    if (!dataLoaded || !isNativeAndroid() || !window.DayGlanceNative?.updateLauncherSnapshot) return;
+    if (isResizing) return;
+    // A launcher write mid-flight: its change is in state but not yet in the
+    // ledger. Pushed now, the launcher would apply it twice; it is pushed when
+    // the drain settles (launcherWritesTick).
+    if (launcherWritesInFlight()) return;
+    const now = new Date();
+    const snapshot = buildLauncherSnapshot({
+      now, todayStr: getTodayStr(),
+      tasks, unscheduledTasks, expandedRecurringTasks,
+      projects, goals, goalsProjectsEnabled, isVisibleForUser,
+      // The Inbox count as this app shows it: its filters and its user lens.
+      inboxCount: inboxCountOf(filteredUnscheduledTasks),
+      todayRoutines, routineCompletions, routinesEnabled,
+      frameInstancesForDate: getFrameInstancesForDate, getDayWindow,
+      weatherCoords: getStoredWeatherCoords(),
+      weatherHourlyByDate: weather?.hourlyByDate ?? null,
+      weatherTempUnit,
+      dialAlarm: loadAlarmPrefs(),
+      dialLayers: loadDialLayers(),
+      use24Hour: use24HourClock,
+      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      updatedAt: Date.now(),
+      handledWrites: readLauncherLedger(),
+      // The device calendar over a fixed window around today, not just the
+      // days on screen (the widget's fetch; utils/launcherSnapshot.js).
+      deviceEvents: widgetNative,
+      // What the shell needs to re-read the calendar on every launcher query,
+      // so an event added elsewhere shows while this app is closed.
+      deviceCalendar: hasNativeCalendar() ? { filter: calendarFilter, overrides: readNativeTimeOverrides() } : null,
+    });
+    const fingerprint = launcherSnapshotFingerprint(snapshot);
+    if (fingerprint === lastLauncherSnapshotRef.current) {
+      // Nothing changed, but the app looked: say so, cheaply, without re-pushing.
+      touchLauncherHeartbeat();
+      return;
+    }
+    lastLauncherSnapshotRef.current = fingerprint;
+    try {
+      window.DayGlanceNative.updateLauncherSnapshot(JSON.stringify(snapshot));
+    } catch (_) {}
+    touchLauncherHeartbeat();
+    // getFrameInstancesForDate and getDayWindow are stable per their inputs;
+    // the ledger changes only with a launcher write, whose drain bumps launcherWritesTick.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    dataLoaded, isResizing, launcherWritesTick, tasks, unscheduledTasks, expandedRecurringTasks,
+    projects, goals, goalsProjectsEnabled, isVisibleForUser, filteredUnscheduledTasks,
+    todayRoutines, routineCompletions, routinesEnabled, weather, weatherTempUnit,
+    getFrameInstancesForDate, getDayWindow, use24HourClock, currentTime, widgetNative, calendarFilter,
+  ]);
+
+  // ── Native Android widget snapshot sync ──────────────────────────────────
+  // Pushes a rich snapshot of today's agenda to the native widget via NativeBridge.
+  // Runs whenever tasks, habits, routines, or frames change so the widget is always
+  // current. Also runs on app startup (dataLoaded) for the first render. The
+  // snapshot itself is assembled by utils/widgetSnapshot.js; this effect gathers
+  // its inputs and owns the guards, the dedupe and push, and the re-push timer.
+  useEffect(() => {
+    if (!dataLoaded) return;
+    if ((!isNativeAndroid() && !isNativeIOS()) || !window.DayGlanceNative?.updateWidgetSnapshot) return;
+    // A resize writes the block's duration to state at every 15-minute step
+    // of the drag, and each of those would be a push that reloads every
+    // widget timeline. Wait for the drop; the effect re-runs when isResizing
+    // clears and pushes the settled block once. (A drag-to-move already
+    // commits only on drop.)
+    if (isResizing) return;
+    void widgetSnapshotTick; // re-push scheduled at the next block boundary below
+
+    const today = new Date();
+    const todayStr = getTodayStr();
+    const snapshot = buildWidgetSnapshot({
+      now: today, todayStr,
+      overdueTasks: getOverdueTasks(), todayAgenda, tasks, unscheduledTasks,
+      projects, goals, goalsProjectsEnabled, isVisibleForUser,
+      habitsEnabled, activeHabits, getTodayHabitCount,
+      todayRoutines, routineCompletions,
+      hgVisibleProjects, glanceAhead,
+      steps: readCachedSteps(localStorage.getItem('day-planner-steps-cache'), todayStr),
+      use24Hour: use24HourClock, liveActivityEnabled,
+      projectedDays: projectedWidgetDays, monthWindow: widgetMonthWindow,
+      weatherCoords: getStoredWeatherCoords(),
+      // Read from storage each build, so a change in the dial's Layers panel
+      // rides the next minute's push.
+      dialAlarm: loadAlarmPrefs(),
+      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      updatedAt: Date.now(),
+      listEndOfDayTime,
+      getFrameInstancesForDate, computeAvailableSlots, getTasksForDate, getDayWindow,
+      dialFramesForDate, formatTime, t,
+    });
+
+    // Only push when the snapshot's CONTENT changed. This effect re-runs on the
+    // 15-second currentTime tick and on every render that rebuilds one of its
+    // derived array deps, so most runs produce a snapshot identical to the last
+    // one — 108 consecutive byte-identical pushes were observed on an idle
+    // device. Each push is a synchronous bridge XHR that blocks the JS thread,
+    // and each one makes the native side run reloadAllTimelines() and sync the
+    // Live Activity. The comparison must exclude `updatedAt` or it never matches;
+    // see utils/widgetSnapshotDedupe.js.
+    //
+    // Two fingerprints since the payload became day-keyed: `push` when
+    // anything changed, `reload` only when something a widget can currently
+    // show changed (today, the invariants, tomorrow). An edit three days out
+    // is stored — it is what the widget will switch to at that midnight — and
+    // sent with reloadWidgets:false, which both bridges store without a
+    // redraw. The dial's reload budget is not spent on the invisible.
+    const { push, reload, fingerprint } = evaluateSnapshotPush(snapshot, lastWidgetSnapshotRef.current);
+    if (push) {
+      lastWidgetSnapshotRef.current = fingerprint;
+      try {
+        const { json } = guardSnapshotSize({ ...snapshot, reloadWidgets: reload });
+        window.DayGlanceNative.updateWidgetSnapshot(json);
+      } catch (_) {}
+    }
+
+    // Re-push at the next block boundary so "at 3:30 PM" flips to "until
+    // 5:00 PM" (and the Up Next widget advances) while the app is open. iOS
+    // suspends JS timers in the background; a suspended timer fires on the
+    // next foreground, which is the first moment a refresh is possible anyway.
+    const fact = snapshot.daySummary.upNext;
+    if (fact && fact.countdownEndMs > Date.now()) {
+      const delay = Math.min(fact.countdownEndMs - Date.now() + 2000, 6 * 3600000);
+      const boundaryTimer = setTimeout(() => setWidgetSnapshotTick(t => t + 1), delay);
+      return () => clearTimeout(boundaryTimer);
+    }
+    // Keyed on the state that composes the widget snapshot. The omitted names are
+    // unstable per-render helpers (computeAvailableSlots/getFrameInstancesForDate/
+    // getOverdueTasks/getTodayHabitCount) plus stable isVisibleForUser and the
+    // use24HourClock value, all read when the snapshot is built.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    dataLoaded,
+    isResizing,
+    todayAgenda,
+    activeHabits,
+    habitsEnabled,
+    habitLogs,
+    todayRoutines,
+    routineCompletions,
+    tasks,
+    unscheduledTasks,
+    glanceAhead,
+    currentTime,
+    projects,
+    hgVisibleProjects,
+    goals,
+    goalsProjectsEnabled,
+    // Day-summary projection inputs (getTasksForDate is the same per-render
+    // helper class as the omissions noted above).
+    dayWindows,
+    listEndOfDayTime,
+    liveActivityEnabled,
+    widgetSnapshotTick,
+    projectedWidgetDays,
+    widgetMonthWindow,
+    dialFramesForDate,
+    t,
+  ]);
+
+  // Phase 11 — Spotlight indexing: keep Spotlight in sync with non-archived,
+  // non-completed tasks so they're searchable from iOS Spotlight. Past-dated
+  // tasks and events are excluded — only today/future and undated (inbox)
+  // items are worth surfacing. Date strings are 'YYYY-MM-DD', so a lexical
+  // compare against today is correct.
+  useEffect(() => {
+    if (!window.DayGlanceNative?.indexSpotlight) return;
+    if (!dataLoaded) return;
+    const todayStr = dateToString(new Date());
+    const allTasks = [...tasks, ...unscheduledTasks].filter(t =>
+      !t.archived && !t.completed && isVisibleForUser(t) && (!t.date || t.date >= todayStr));
+    const items = allTasks.map(t => ({
+      id: t.id,
+      title: stripWikilinksAndTags(t.title),
+      date: t.date || t.startTime || undefined,
+      notes: (t.notes || '').substring(0, 500) || undefined,
+    }));
+    try {
+      window.DayGlanceNative.indexSpotlight(JSON.stringify(items));
+    } catch (_) {}
+  }, [dataLoaded, tasks, unscheduledTasks, isVisibleForUser]);
+
+  // GTD Frame CRUD operations
+  const saveFrame = (frame) => {
+    if (frame.id) {
+      setGtdFrames(prev => prev.map(f => f.id === frame.id ? frame : f));
+    } else {
+      // Multi-user: stamp the dashboard's active owner so the frame only shows
+      // for that user. Single-user mode leaves it unowned (ref is null).
+      const owner = hrOwnerRef?.current;
+      setGtdFrames(prev => [...prev, {
+        ...frame,
+        ...(frame.ownerSyncId || owner ? { ownerSyncId: frame.ownerSyncId ?? owner } : {}),
+        id: crypto.randomUUID(),
+      }]);
+    }
+    setEditingFrame(null);
+  };
+
+  // Frame sets (#2305): the Frames UI's set actions (hooks/useFrameSetActions.js).
+  const {
+    frameSetsLoaded, createFrameSet, renameFrameSet, switchFrameSet, setFrameSetPeriods, deleteFrameSet,
+    moveFrameToSet,
+  } = useFrameSetActions({
+    frameSets, setFrameSets, gtdFrames, setGtdFrames, getTodayStr, pushUndo, setUndoToast, ownerRef: hrOwnerRef,
+    alwaysLabel: t('frames.sets.always'),
+  });
+
+  const deleteFrame = (frameId) => {
+    setGtdFrames(prev => prev.filter(f => f.id !== frameId));
+    // Record tombstone so cloud sync doesn't resurrect the frame from other devices
+    const tombstones = JSON.parse(localStorage.getItem('day-planner-deleted-frame-ids') || '{}');
+    tombstones[String(frameId)] = new Date().toISOString();
+    localStorage.setItem('day-planner-deleted-frame-ids', JSON.stringify(tombstones));
+    setEditingFrame(null);
+  };
+
+  // Frame context menu: skip this day (mark exception as deleted)
+  const skipFrameForDay = (frameId, dateStr) => {
+    pushUndo({ key: 'frameSkipped', title: gtdFrames.find(f => f.id === frameId)?.label });
+    setGtdFrames(prev => prev.map(f => {
+      if (f.id !== frameId) return f;
+      return { ...f, lastModified: new Date().toISOString(), exceptions: { ...(f.exceptions || {}), [dateStr]: { ...(f.exceptions?.[dateStr] || {}), deleted: true } } };
+    }));
+    setFrameContextMenu(null);
+    playUISound('click');
+  };
+
+  // Frame context menu: open adjust time modal
+  const openFrameAdjust = (frameId, dateStr) => {
+    const frame = gtdFrames.find(f => f.id === frameId);
+    if (!frame) return;
+    const exception = frame.exceptions?.[dateStr];
+    setFrameAdjustModal({
+      frameId,
+      dateStr,
+      start: exception?.start || frame.start,
+      end: exception?.end || frame.end,
+    });
+    setFrameContextMenu(null);
+  };
+
+  // Frame adjust: save new start/end as exception
+  const saveFrameAdjust = () => {
+    if (!frameAdjustModal) return;
+    const { frameId, dateStr, start, end } = frameAdjustModal;
+    pushUndo({ key: 'frameAdjusted', title: gtdFrames.find(f => f.id === frameId)?.label });
+    setGtdFrames(prev => prev.map(f => {
+      if (f.id !== frameId) return f;
+      return { ...f, lastModified: new Date().toISOString(), exceptions: { ...(f.exceptions || {}), [dateStr]: { ...(f.exceptions?.[dateStr] || {}), start, end, deleted: false } } };
+    }));
+    setFrameAdjustModal(null);
+    playUISound('click');
+  };
+
+  // Frame context menu: open manually schedule modal
+  const openFrameSchedule = (frameId, dateStr) => {
+    const frame = gtdFrames.find(f => f.id === frameId);
+    if (!frame) return;
+    const exception = frame.exceptions?.[dateStr];
+    setFrameScheduleModal({
+      frameId,
+      dateStr,
+      frame: {
+        ...frame,
+        start: exception?.start || frame.start,
+        end: exception?.end || frame.end,
+      },
+    });
+    setFrameContextMenu(null);
+  };
+
+  // Run Smart Schedule: gather context, call AI, present results
+  const runSmartSchedule = async () => {
+    if (!aiFeatureOn(aiConfig, 'smartScheduling')) return;
+    setSmartScheduleLoading(true);
+    setSmartScheduleError('');
+    setSmartScheduleResults(null);
+    setSmartScheduleAccepted({});
+
+    try {
+      const today = new Date();
+      const todayStr = dateToString(today);
+      // Gather inbox tasks (non-completed, non-example, non-project)
+      // Project tasks belong to their project cards and shouldn't be auto-scheduled from here
+      const inboxTasks = unscheduledTasks.filter(t => notBucketed(t) && !t.completed && !t.isExample && (!goalsProjectsEnabled || !t.projectId) && isVisibleForUser(t));
+      if (inboxTasks.length === 0) {
+        setSmartScheduleError('No inbox tasks to schedule.');
+        setSmartScheduleLoading(false);
+        return;
+      }
+
+      // Gather available slots for today + 2 days
+      const dateRange = [];
+      for (let d = 0; d < 3; d++) {
+        const date = new Date(today);
+        date.setDate(date.getDate() + d);
+        dateRange.push(date);
+      }
+
+      // Current time in minutes — used to exclude past slots for today
+      const nowMinutes = today.getHours() * 60 + today.getMinutes();
+
+      const slotsContext = [];
+      for (const date of dateRange) {
+        const dateStr = dateToString(date);
+        const isToday = dateStr === todayStr;
+        const frames = getFrameInstancesForDate(date);
+        for (const frame of frames) {
+          const slots = computeAvailableSlots(frame, date);
+          for (const slot of slots) {
+            // For today, skip slots that have already ended and
+            // truncate slots that are partially in the past
+            if (isToday) {
+              const slotEndMin = timeToMinutes(slot.end);
+              if (slotEndMin <= nowMinutes) continue; // entirely in the past
+              const slotStartMin = timeToMinutes(slot.start);
+              if (slotStartMin < nowMinutes) {
+                // Truncate: move start to now
+                const newStart = minutesToTime(nowMinutes);
+                const newMinutes = slotEndMin - nowMinutes;
+                if (newMinutes <= 0) continue;
+                slotsContext.push({
+                  date: dateStr,
+                  frameLabel: frame.label,
+                  energyLevel: frame.energyLevel,
+                  tagAffinity: frame.tagAffinity,
+                  start: newStart,
+                  end: slot.end,
+                  minutes: newMinutes,
+                });
+                continue;
+              }
+            }
+            slotsContext.push({
+              date: dateStr,
+              frameLabel: frame.label,
+              energyLevel: frame.energyLevel,
+              tagAffinity: frame.tagAffinity,
+              start: slot.start,
+              end: slot.end,
+              minutes: slot.minutes,
+            });
+          }
+        }
+      }
+
+      if (slotsContext.length === 0) {
+        setSmartScheduleError('No available time slots found in your frames for the next 3 days. Create or adjust your GTD Frames first.');
+        setSmartScheduleLoading(false);
+        return;
+      }
+
+      // Build the prompt using ai-prompts.js
+      const systemPrompt = smartScheduleSystemPrompt();
+      const taskData = inboxTasks.map(t => ({
+        id: t.id,
+        title: stripWikilinks(t.title),
+        duration: t.duration || 30,
+        priority: t.priority || 0,
+        deadline: t.deadline || null,
+        tags: extractTags(t.title),
+      }));
+      const userMessage = smartScheduleUserPrompt({
+        todayDate: todayStr,
+        slots: slotsContext,
+        tasks: taskData,
+      });
+
+      const result = await aiJSON(systemPrompt, userMessage, aiConfig);
+      setSmartScheduleResults(result);
+      // Default all placements to accepted
+      const accepted = {};
+      if (result?.placements) {
+        result.placements.forEach(p => { accepted[p.taskId] = true; });
+      }
+      setSmartScheduleAccepted(accepted);
+    } catch (err) {
+      setSmartScheduleError(err.message || 'Failed to generate schedule');
+    } finally {
+      setSmartScheduleLoading(false);
+    }
+  };
+
+  // Apply accepted smart schedule placements
+  const applySmartSchedule = () => {
+    if (!smartScheduleResults?.placements) return;
+    const accepted = smartScheduleResults.placements.filter(p => smartScheduleAccepted[p.taskId]);
+    pushUndo({ key: 'smartScheduled', count: accepted.length });
+    const movedIds = new Set();
+
+    for (const placement of accepted) {
+      // Robust lookup: AI may return taskId as a different type
+      const task = unscheduledTasks.find(t => t.id === placement.taskId)
+        || unscheduledTasks.find(t => String(t.id) === String(placement.taskId));
+      if (!task) continue;
+      const { priority, deadline, ...preserved } = task;
+      setTasks(prev => [...prev, {
+        ...preserved,
+        date: placement.date,
+        startTime: placement.time,
+        duration: task.duration || readDefaultTaskDuration(),
+        color: task.color || 'bg-blue-500',
+        isAllDay: false,
+      }]);
+      movedIds.add(task.id); // Use actual task.id for consistent removal
+    }
+
+    setUnscheduledTasks(prev => prev.filter(t => !movedIds.has(t.id)));
+    setSmartScheduleResults(null);
+    setSmartScheduleAccepted({});
+    setShowFramesModal(false);
+    if (movedIds.size > 0) {
+      setSyncNotification({
+        type: 'success',
+        title: t('app.tasksScheduledTitle'),
+        message: t('app.tasksPlacedCount', { count: movedIds.size })
+      });
+    }
+  };
+
+  // --- AI Rescheduling ---
+  const runReschedule = async () => {
+    if (!aiFeatureOn(aiConfig, 'aiReschedule')) return;
+    setRescheduleLoading(true);
+    setRescheduleError('');
+    setRescheduleResults(null);
+    setRescheduleAccepted({});
+    try {
+      const today = new Date();
+      const todayStr = dateToString(today);
+      const tasksToReschedule = tasks.filter(t => t.date <= todayStr && !t.completed && !t.imported && !t.isExample && isVisibleForUser(t));
+      if (tasksToReschedule.length === 0) {
+        setRescheduleError('No incomplete tasks to reschedule.');
+        setRescheduleLoading(false);
+        return;
+      }
+
+      // Gather available slots starting from tomorrow (3-day window)
+      const slotsContext = [];
+      for (let d = 1; d <= 3; d++) {
+        const date = new Date(today);
+        date.setDate(date.getDate() + d);
+        const dateStr = dateToString(date);
+        const frames = getFrameInstancesForDate(date);
+        for (const frame of frames) {
+          const slots = computeAvailableSlots(frame, date);
+          for (const slot of slots) {
+            slotsContext.push({
+              date: dateStr,
+              frameLabel: frame.label,
+              energyLevel: frame.energyLevel,
+              tagAffinity: frame.tagAffinity,
+              start: slot.start,
+              end: slot.end,
+              minutes: slot.minutes,
+            });
+          }
+        }
+      }
+
+      if (slotsContext.length === 0) {
+        setRescheduleError('No available frame slots found for the next 3 days. Adjust your GTD Frames first.');
+        setRescheduleLoading(false);
+        return;
+      }
+
+      const taskData = tasksToReschedule.map(t => ({
+        id: t.id,
+        title: stripWikilinks(t.title),
+        duration: t.duration || 30,
+        priority: t.priority || 0,
+        deadline: t.deadline || null,
+        tags: extractTags(t.title),
+      }));
+
+      const result = await aiJSON(rescheduleSystemPrompt(), rescheduleUserPrompt({ todayDate: todayStr, slots: slotsContext, tasks: taskData }), aiConfig);
+      setRescheduleResults(result);
+      const accepted = {};
+      if (result?.placements) {
+        result.placements.forEach(p => { accepted[p.taskId] = true; });
+      }
+      setRescheduleAccepted(accepted);
+    } catch (err) {
+      setRescheduleError(err.message || 'Failed to generate reschedule');
+    } finally {
+      setRescheduleLoading(false);
+    }
+  };
+
+  const applyReschedule = () => {
+    if (!rescheduleResults?.placements) return;
+    const accepted = rescheduleResults.placements.filter(p => rescheduleAccepted[p.taskId]);
+    pushUndo({ key: 'rescheduled', count: accepted.length });
+    let appliedCount = 0;
+    for (const placement of accepted) {
+      setTasks(prev => prev.map(t => {
+        if (t.id === placement.taskId || String(t.id) === String(placement.taskId)) {
+          return { ...t, date: placement.date, startTime: placement.time, isAllDay: false, transitionId: crypto.randomUUID() };
+        }
+        return t;
+      }));
+      appliedCount++;
+    }
+    setRescheduleResults(null);
+    setRescheduleAccepted({});
+    setShowRescheduleModal(false);
+    if (appliedCount > 0) {
+      setSyncNotification({
+        type: 'success',
+        title: t('app.tasksRescheduledTitle'),
+        message: t('app.tasksMovedCount', { count: appliedCount }),
+      });
+    }
+  };
+
+  // --- AI Subtask Generation ---
+  const generateAISubtasks = useCallback(async (taskId, taskTitle, taskNotes, isInbox) => {
+    if (!aiFeatureOn(aiConfig, 'aiSubtasks')) return;
+    setAiSubtasksLoadingForTask(taskId);
+    // Kept for the message: when the answer cannot be used, its first words
+    // are what tells the user (and a bug report) what the model did say.
+    let answer = '';
+    const explain = (err) => {
+      const { unreadable, detail } = aiSubtasksFailure(err, answer);
+      const message = unreadable ? [t('task.generateSubtasksNone'), detail && `“${detail}”`].filter(Boolean).join(' ') : detail;
+      setSyncNotification({ type: 'error', title: t('task.generateSubtasksFailed'), message });
+    };
+    try {
+      const { text, truncated } = await aiCompleteDetailed(aiSubtasksSystemPrompt(), aiSubtasksUserPrompt({ title: stripWikilinks(taskTitle), notes: taskNotes }), aiConfig, { schema: AI_SUBTASKS_SCHEMA });
+      if (truncated) throw new AiTruncatedError(aiConfig?.model);
+      answer = text;
+      const newSubtasks = readAiSubtasks(parseAiJSON(text)).map(st => ({ id: crypto.randomUUID(), completed: false, ...st }));
+      if (newSubtasks.length === 0) {
+        explain(null);
+      } else {
+        pushUndo({ key: 'subtasksAdded', taskId, count: newSubtasks.length });
+        const updater = t => t.id === taskId ? { ...t, subtasks: [...(t.subtasks || []), ...newSubtasks] } : t;
+        if (typeof taskId === 'string' && taskId.startsWith('recurring-')) {
+          updateRecurringTemplate(taskId, updater);
+        } else if (isInbox) {
+          setUnscheduledTasks(prev => prev.map(updater));
+        } else {
+          setTasks(prev => prev.map(updater));
+        }
+      }
+    } catch (err) {
+      // The user pressed a button and is watching it: say why nothing came.
+      explain(err);
+    }
+    setAiSubtasksLoadingForTask(null);
+  }, [aiConfig, pushUndo, updateRecurringTemplate, t]);
+
+  // Focus mode: compute the current block tasks (used to snapshot when entering
+  // focus mode), over the day as it holds (utils/focusBlock.js).
+  const computeFocusBlockTasks = () => {
+    const now = new Date();
+    return focusBlockAt(getTasksForDate(now), now.getHours() * 60 + now.getMinutes())?.tasks ?? [];
+  };
+
+  const isToday = dateToString(selectedDate) === dateToString(new Date());
+  const currentTimeMinutes = currentTime.getHours() * 60 + currentTime.getMinutes();
+  const currentHour = currentTime.getHours();
+  const currentTimeTop = minutesToPosition(currentTimeMinutes);
+  const showCurrentTimeLine = isToday;
+
+  const bgClass = darkMode ? 'bg-gray-900' : 'bg-stone-100';
+  const cardBg = darkMode ? 'bg-gray-800' : 'bg-white';
+  const borderClass = darkMode ? 'border-gray-700' : 'border-stone-300';
+  const textPrimary = darkMode ? 'text-gray-100' : 'text-stone-900';
+  const textSecondary = darkMode ? 'text-gray-400' : 'text-stone-600';
+  const hoverBg = darkMode ? 'hover:bg-gray-700' : 'hover:bg-stone-100';
+
+  // Provider value — rebuilt each render; all consumers are children of this
+  // Provider so they receive fresh values on every state update automatically.
+  // Expose every component-scope binding so Phase 8 layout files can consume
+  // any variable via useDayPlannerCtx() without prop-drilling.
+  // Reads a daily note fresh from the vault, or null without Obsidian. Every
+  // editor of a daily note (the modal, JOBO's sidebar) loads through this so
+  // it writes back only a change to what the vault held.
+  const loadDailyNoteFresh = obsidianConfig?.enabled && obsidianVaultHandleRef.current
+    ? obsidianVaultHandleRef.current === 'native'
+      // Defer the synchronous native SAF read by one frame so the loading
+      // spinner renders before the JS thread is blocked.
+      ? (d) => new Promise(resolve => setTimeout(() => resolve(readDailyNoteNative(d)), 0))
+      : (d) => readDailyNoteFresh(obsidianVaultHandleRef.current, obsidianConfig.dailyNotesPath || '', d, obsidianConfig?.dailyNotePattern || 'yyyy-MM-dd')
+    : null;
+
+  const ctx = {
+    // ── Device & layout ──────────────────────────────────────────────────────
+    isPhone, isMobile, isTablet, isLandscape,
+    visibleDays, visibleDates, headerDays,
+    viewMode, setViewMode, canShowViewCycler, allDesktopViews, schedOnlyCycler, effectiveViewMode,
+    monthViewActive, openMonthDaySheetRef,
+    plannerCalendarMode, setPlannerCalendarMode,
+    monthSheetRequest, setMonthSheetRequest,
+    defaultView, setDefaultView,
+    hiddenViews, setViewHidden,
+    dayViewMode, setDayViewMode,
+    dayViewColumns, dayViewRollingPaused,
+    dayAllDayCollapsed, setDayAllDayCollapsed,
+    dayViewSkipBlock, setDayViewSkipBlock, showSkippedDayBlock, setShowSkippedDayBlock, dayViewSkippedBlocks,
+    weekViewMode, setWeekViewMode,
+    weekViewDates,
+
+    // ── DOM / timer / function refs ───────────────────────────────────────────
+    tabBarRef, suppressTabBarRef,
+    reviewScrollRef, calendarRef, timeGridRef, currentTimeRef,
+    tagFilterBtnRef, spotlightInputRef, newTaskInputRef,
+    voiceTextareaRef, editingInputRef,
+    stickyHeaderRef, mobileDateHeaderRef, mobileAllDaySectionRef,
+    longPressTriggeredRef, longPressTimerRef,
+    autoScrollInterval, frameResizingRef,
+    swipeTouchStartX, swipeTouchStartY, swipeCurrentOffset, swipedTaskId,
+    swipeDirection, swipeLocked, swipeIsVertical, swipeTaskElement,
+    swipeSchedulingInboxTaskId,
+    mobileDragActive, mobileDragTaskId, mobileDragTimer, mobileDragOriginalTask,
+    mobileDragTouchStartPos, mobileDragAutoScrollInterval, mobileDragLastTouch,
+    mobileDragScrollDir, mobileDragStartScrollTop, mobileDragSourceType,
+    mobileDragPreventScrollRef, mobileDragPreviewTimeRef, mobileDragPreviewDateRef,
+    moveToRecycleBinRef, clearDeadlineRef, expandedRecurringTasksRef,
+    moveToInboxRef, openMobileEditTaskRef, openMobileEditNativeEventRef,
+    enterFocusModeRef,
+    hasCheckedInitialWelcome, skipOnboardingPersist,
+    autoBackupInProgressRef, syncAllRef, prevAllTagsRef, prevFrameNudgeKeyRef,
+    cloudSyncDebounceRef, suppressCloudUploadRef, suppressTimestampRef,
+    suppressClearPendingRef, cloudSyncInProgressRef, cloudSyncInitialDoneRef,
+    cloudSyncDownloadRef,
+    obsidianVaultHandleRef, obsidianSyncInProgressRef, obsidianPrevTaskStateRef,
+    obsidianTasksRef, obsidianInboxRef,
+    trmnlSyncTimerRef, trmnlLastPushRef, trmnlBackoffUntilRef, trmnlBackoffCountRef,
+    trmnlSyncInProgressRef, performTrmnlSyncRef,
+    voiceRecorderRef, voiceAudioChunksRef, voiceAutoStartRef,
+    voiceAllTagsRef, voiceBuildTaskContextRef, voiceResolveTaskMatchRef,
+    lastWeeklyReviewFiredRef, weeklyReviewDismissedRef,
+    focusTimerRef, handleFocusTimerEndRef, focusModeAvailableRef,
+    syncHealthConnectHabitsRef, habitLongPressTimer,
+
+    // ── Core data ─────────────────────────────────────────────────────────────
+    selectedDate, setSelectedDate,
+    // Calendar events carry your note (utils/eventNotes.js); writers still
+    // go through setTasks, whose rows never hold it for long.
+    tasks: tasksWithEventNotes, setTasks,
+    setEventNote,
+    timelineZooms, setTimelineZoom,
+    spaceCardSize, setSpaceCardSize,
+    unscheduledTasks, setUnscheduledTasks,
+    recurringTasks, setRecurringTasks,
+    recycleBin, setRecycleBin,
+    completedTaskUids, setCompletedTaskUids,
+    dataLoaded, setDataLoaded,
+    darkMode, setDarkMode, themePref, setThemePref,
+
+    // ── Time ──────────────────────────────────────────────────────────────────
+    currentTime, setCurrentTime,
+    hours, firstHour,
+
+    // ── Layout / navigation ───────────────────────────────────────────────────
+    tabletActiveTab, setTabletActiveTab,
+    sidePanelCollapsible, sidePanelCollapsed, sidePanelMode, toggleSidePanel, expandSidePanel,
+    mobileActiveTab, setMobileActiveTab,
+    mobileViewMode, setMobileViewMode, tabletListView, tabletJoboView,
+    mobileDefaultView, setMobileDefaultView,
+    schedDaysShown, setSchedDaysShown,
+    listEndOfDayTime, setListEndOfDayTime,
+    glancePage, setGlancePage,
+    mobileWelcomeStep, setMobileWelcomeStep,
+    desktopWelcomeStep, setDesktopWelcomeStep,
+    showMonthView, setShowMonthView,
+    monthViewRange, setMonthViewRange,
+    showDayDial, setShowDayDial,
+    viewedMonth, setViewedMonth,
+    mobileReviewPage, setMobileReviewPage,
+    showMobileDailySummary, setShowMobileDailySummary,
+    mobileSettingsView, setMobileSettingsView,
+
+    // ── Settings / preferences ────────────────────────────────────────────────
+    use24HourClock, setUse24HourClock,
+    liveActivityEnabled, setLiveActivityEnabled,
+    inboxAutoArchiveDays, setInboxAutoArchiveDays,
+    binAutoEmptyDays, setBinAutoEmptyDays,
+    weekStartDay, setWeekStartDay,
+    homeTimezone, setHomeTimezone,
+    weekTimelineStartHour, setWeekTimelineStartHour,
+    weekTimelineEndHour, setWeekTimelineEndHour,
+    minimizedSections, setMinimizedSections,
+    showSettings, setShowSettings,
+    settingsLink, setSettingsLink, openSettings,
+    collapsedSettings, setCollapsedSettings,
+    soundEnabled, setSoundEnabled,
+    updateInfo, setUpdateInfo,
+    updateDismissedVersion, setUpdateDismissedVersion,
+    desktopUpdater,
+    inboxPriorityFilter, setInboxPriorityFilter,
+    hideCompletedInbox, setHideCompletedInbox,
+    hideProjectTasksInbox, setHideProjectTasksInbox,
+    hideStandaloneTasksInbox, setHideStandaloneTasksInbox,
+    inboxSort, setInboxSort,
+    // The FILTER UIs get the selections that still resolve
+    // (useComputedViews.liveInbox*): a chip whose project/tag is gone matches
+    // nothing, so it must not light the "filter is active" dot or narrow a
+    // list. The setters still own the saved preference, which is what the
+    // persistence layer writes.
+    inboxTagFilter: liveInboxTagFilter, setInboxTagFilter,
+    inboxProjectFilter: liveInboxProjectFilter, setInboxProjectFilter,
+    inboxArchivedExpanded, setInboxArchivedExpanded,
+    priorityPromptDismissed, setPriorityPromptDismissed,
+    sectionInfoDismissed, setSectionInfoDismissed,
+    expandedSectionInfo, setExpandedSectionInfo,
+
+    // ── Tags ──────────────────────────────────────────────────────────────────
+    selectedTags, setSelectedTags,
+    setShowTagManager,
+    showUntagged, setShowUntagged,
+    showMobileTagFilter, setShowMobileTagFilter,
+    allTags, filterableTags,
+    // The calendar filter's Hide projects (#2307) and what it all leaves out.
+    hiddenProjects, liveHiddenProjects, toggleHiddenProject, toggleHiddenProjectGroup, showAllProjects,
+    calendarHiddenCount,
+
+    // ── Task modals & editing ─────────────────────────────────────────────────
+    showAddTask, setShowAddTask,
+    newTask, setNewTask,
+    showNewTaskDeadlinePicker, setShowNewTaskDeadlinePicker,
+    taskContextMenu, setTaskContextMenu,
+    timelineContextMenu, setTimelineContextMenu,
+    editingTaskId, setEditingTaskId,
+    editingTaskText, setEditingTaskText,
+    expandedTaskMenu, setExpandedTaskMenu,
+    expandedNotesTaskId, setExpandedNotesTaskId,
+    showTimePicker, setShowTimePicker,
+    showColorPicker, setShowColorPicker,
+    showDatePicker, setShowDatePicker,
+    showDeadlinePicker, setShowDeadlinePicker,
+    deadlinePickerTaskId, setDeadlinePickerTaskId,
+    showRecurrencePicker, setShowRecurrencePicker,
+    recurringDeleteConfirm, setRecurringDeleteConfirm,
+    recurringEditConfirm, setRecurringEditConfirm,
+    editingRecurrenceTaskId, setEditingRecurrenceTaskId,
+    showRecurrenceEndDatePicker, setShowRecurrenceEndDatePicker,
+    showIncompleteTasks, setShowIncompleteTasks,
+    dailyStatsHabitsCollapsed, setDailyStatsHabitsCollapsed,
+    dailyStatsAllTimeCollapsed, setDailyStatsAllTimeCollapsed,
+    showShortcutHelp, setShowShortcutHelp,
+    showHelpModal, setShowHelpModal,
+
+    // ── Billing ───────────────────────────────────────────────────────────────
+    isPro, isAndroidApp, isIOSApp, isElectronApp, subProductId,
+    consumeTestPurchase, canConsumeTestPurchase,
+
+    // ── Autocomplete suggestions ──────────────────────────────────────────────
+    suggestions, setSuggestions,
+    selectedSuggestionIndex, setSelectedSuggestionIndex,
+    showSuggestions, setShowSuggestions,
+    suggestionContext, setSuggestionContext,
+
+    // ── Spotlight ─────────────────────────────────────────────────────────────
+    showSpotlight, setShowSpotlight,
+    spotlightQuery, setSpotlightQuery,
+    spotlightSelectedIndex, setSpotlightSelectedIndex,
+    spotlightResults,
+
+    // ── Bucket List ───────────────────────────────────────────────────────────
+    bucketConfig, updateBucketConfig,
+    showBucketList, setShowBucketList,
+    sendTaskToBucket,
+
+    // ── Daily notes ───────────────────────────────────────────────────────────
+    dailyNotes, setDailyNotes,
+    dailyNoteTemplate, setDailyNoteTemplate,
+    dailyNotesModalDate, setDailyNotesModalDate,
+
+    // ── Weather ───────────────────────────────────────────────────────────────
+    weather, setWeather,
+    weatherZip, setWeatherZip,
+    weatherTempUnit, setWeatherTempUnit,
+    weatherEnabled, setWeatherEnabled,
+
+    // ── Daily content (quotes / tips) ─────────────────────────────────────────
+    dailyContent, setDailyContent,
+    contentRotation, setContentRotation,
+    dailyContentEnabled, setDailyContentEnabled,
+    showCardSubtasks, setShowCardSubtasks,
+
+    // ── Onboarding / welcome ──────────────────────────────────────────────────
+    showWelcome, setShowWelcome,
+    gettingStartedDismissed, setGettingStartedDismissed,
+    onboardingComplete, setOnboardingComplete,
+    onboardingProgress, setOnboardingProgress,
+    showOnboarding,
+    showGettingStarted,
+    gettingStartedItems,
+    allGettingStartedComplete,
+    gettingStartedCompleteCount,
+
+    // ── Undo / redo ───────────────────────────────────────────────────────────
+    undoToast, setUndoToast,
+    followUpTag, setFollowUpTag, openFollowUp,
+    openMakeTask: joboEnabled && joboWritable ? openMakeTask : null,
+    joboFocus, setJoboFocus, openJoboAt,
+
+    // ── Mobile editing ────────────────────────────────────────────────────────
+    mobileEditingTask, setMobileEditingTask,
+    mobileEditIsInbox, setMobileEditIsInbox,
+    mobileEditingNativeEvent, setMobileEditingNativeEvent,
+    nativeCalendarKey, setNativeCalendarKey,
+
+    // ── Drag / drop state ─────────────────────────────────────────────────────
+    draggedTask, setDraggedTask,
+    dragSource, setDragSource,
+    dragPreviewTime, setDragPreviewTime,
+    dragPreviewDate, setDragPreviewDate,
+    dragOverAllDay, setDragOverAllDay,
+    dragOverInbox, setDragOverInbox,
+    dragOverRecycleBin, setDragOverRecycleBin,
+    hoverPreviewTime, setHoverPreviewTime,
+    hoverPreviewDate, setHoverPreviewDate,
+    isResizing, setIsResizing,
+    resizePreview,
+    mobileDragTaskIdState, setMobileDragTaskIdState,
+    mobileDragIsRoutine,
+    mobileDragPreviewTime, setMobileDragPreviewTime,
+    mobileDragPreviewDate, setMobileDragPreviewDate,
+    timelineScrolledAway, setTimelineScrolledAway,
+
+    // ── Computed / derived values ─────────────────────────────────────────────
+    isToday, currentTimeMinutes, currentHour, currentTimeTop, showCurrentTimeLine,
+    bgClass, cardBg, borderClass, textPrimary, textSecondary, hoverBg,
+    colors,
+    todayTasks, incompleteTodayTasks,
+    filteredUnscheduledTasks, filteredTodayTasks,
+    taskWidths,
+    conflicts,
+    pendingPriorities, getDeadlineTasksForDate,
+    tasksByDate,
+    expandedRecurringTasks,
+    todayAgenda,
+    agendaNowMarker,
+    glanceAhead,
+    activeFrameForNudge,
+    activeFrameNudgeKey,
+    dateIndicatorData,
+    hasZeroRealTasks,
+
+    // ── Stats ─────────────────────────────────────────────────────────────────
+    allTimeScheduledCount, allTimeCompletedCount,
+    totalCompletedMinutes, totalScheduledMinutes,
+    actualTodayNonImportedTasks, actualTodayCompletedTasks,
+    actualTodayCompletedMinutes, actualTodayPlannedMinutes, actualTodayFocusMinutes,
+    allTimeFocusMinutes,
+    inboxCompletedTodayCount, inboxCompletedTodayMinutes,
+    allTimeInboxCompletedCount, allTimeInboxCompletedMinutes,
+    projectTasksCompletedTodayCount, projectTasksCompletedTodayMinutes,
+    allTimeUnscheduledProjectDoneCount, allTimeUnscheduledProjectDoneMinutes,
+    allTimeGoalsCreated, allTimeGoalsCompleted,
+    allTimeProjectsCreated, allTimeProjectsCompleted,
+    todayCompletedGoals, todayCompletedProjects, todayDueGoals, todayDueProjects,
+    consecutiveDayStreak,
+    todayIncompleteTasks, allTimeIncompleteTasks,
+
+    // ── Functions – audio / UI ────────────────────────────────────────────────
+    playUISound, playFocusSound,
+    formatTime,
+    toggleSection, toggleSettingsSection,
+
+    // ── Functions – navigation ────────────────────────────────────────────────
+    changeDate, goToToday, goToDate, goToOverdueTask, changeViewedMonth,
+    scrollToCurrentHour, scrollToHour,
+
+    // ── Functions – task CRUD ─────────────────────────────────────────────────
+    addTask, toggleComplete,
+    archiveInboxTask, restoreArchivedInboxTask, unlinkMissingProject, knownProjectIds,
+    deleteRecurringInstance, updateRecurrencePattern,
+    updateRecurrenceEndCondition, updateRecurringTemplate,
+    moveToRecycleBin, moveToInbox, undeleteTask,
+    setDeadline, clearDeadline, postponeTask, postponeDeadlineTask,
+    cyclePriority, changeTaskColor, setTaskEnergy,
+    toggleSubtask, addSubtask, deleteSubtask, updateSubtaskTitle, moveSubtask, updateTaskNotes,
+    startEditingTask, saveTaskTitle, cancelEditingTask,
+    applySuggestionForEdit, handleEditKeyDown, handleEditInputChange,
+    handleNewTaskInputChange, handleNewTaskInputKeyDown, applySuggestionForNewTask,
+    dismissNlChip, editNewTaskTitle, switchFollowUpDestination,
+    buildSuggestions,
+    manuallyScheduleTask, scheduleTaskAtNextSlot, scheduleDeadlineTaskAt, scheduleRoutineAt,
+    openNewTaskAtTime, openNewTaskForm, openNewAllDayTask, openNewInboxTask,
+    recordDeletedTaskTombstone, parseRecurringId,
+    expandMultiDayEvent,
+
+    // ── Functions – timeline / layout helpers ──────────────────────────────────
+    getHourHeight, minutesToPosition, positionToMinutes, durationToHeight,
+    calculateTaskPosition, getTimeFromCursorPosition,
+    getAdjustedTimeForImportedConflicts,
+    getConflictingTasks, calculateConflictPosition, wouldExceedMaxColumns,
+    filterByTags, filterForCalendar,
+    getTasksForDate, getCalendarTasksForDate, getDayDisplayForDate, getDoSessionsForTask, getDateIndicators, hasTasksOnDate,
+    getContinuationsForDate,
+    getDayName, getMonthDays, getNextQuarterHour,
+    getTodayStr, getOverdueTasks,
+    getTaskCalendarStyle,
+    timeToMinutes, minutesToTime,
+    selectAllTags, clearTagFilter, toggleTag,
+    handleSpotlightSelect,
+    updateDailyNote, loadDailyNoteFresh,
+    setTaskRef,
+
+    reorderUnscheduledTasks,
+
+    // ── Functions – drag / drop ───────────────────────────────────────────────
+    handleCalendarMouseMove, handleCalendarMouseLeave,
+    handleDragStart, handleDragEnd, dragStartPoint, updateDragAutoScroll,
+    handleDragOver, handleDragOverInbox, handleDragOverRecycleBin,
+    handleDropOnCalendar, handleDropOnDateHeader,
+    handleDropOnInbox, handleDropOnRecycleBin,
+    handleResizeStart, handleTouchResizeStart,
+    handleRoutineResizeStart, handleTouchRoutineResizeStart,
+    handleFrameResizeStart,
+    handleMobileTaskTouchStart, handleMobileTaskTouchMove, handleMobileTaskTouchEnd,
+
+    // ── Functions – mobile editing ────────────────────────────────────────────
+    openMobileEditTask, openMobileEditNativeEvent,
+    saveMobileEditTask, saveMobileEditNativeEvent,
+
+    // ── Functions – undo / recycle bin ────────────────────────────────────────
+    pushUndo, pushUndoAction, readRecurringTasks, performUndo, performRedo,
+    confirmEmptyBin, emptyRecycleBin, deleteFromBin,
+  };
+
+  const syncCtx = {
+    todoist,
+    // ── Calendar sync ─────────────────────────────────────────────────────────
+    syncUrl, setSyncUrl,
+    icsCalendars, setIcsCalendars,
+    primaryCalendarMeta, setPrimaryCalendarMeta,
+    taskCalendarUrl, setTaskCalendarUrl,
+    taskCalendarAuth, setTaskCalendarAuth,
+    syncCalendarCreds, setSyncCalendarCreds,
+    syncRetentionDays, setSyncRetentionDays,
+    calSyncStatus, setCalSyncStatus,
+    calSyncLastSynced, setCalSyncLastSynced,
+    calSyncConfigured, calendarSourceActive,
+    showCalendarUrlHint, setShowCalendarUrlHint,
+    availableCalendars, setAvailableCalendars,
+    calendarFilter, setCalendarFilter,
+    calendarUrlAuth, setCalendarUrlAuth,
+    isSyncing, setIsSyncing,
+    syncNotification, setSyncNotification,
+    pendingImportFile, setPendingImportFile,
+    showImportModal, setShowImportModal,
+    importColor, setImportColor,
+
+    // ── Backup / restore ──────────────────────────────────────────────────────
+    pendingBackupFile, setPendingBackupFile,
+    showRestoreConfirm, setShowRestoreConfirm,
+    showBackupMenu, setShowBackupMenu,
+    showEmptyBinConfirm, setShowEmptyBinConfirm,
+    showMobileRecycleBin, setShowMobileRecycleBin,
+    autoBackupConfig, setAutoBackupConfig,
+    autoBackupStatus, setAutoBackupStatus,
+    showAutoBackupManager, setShowAutoBackupManager,
+    autoBackupManagerTab, setAutoBackupManagerTab,
+    autoBackupHistory, setAutoBackupHistory,
+    autoBackupRestoreConfirm, setAutoBackupRestoreConfirm,
+    showStorageBreakdown, setShowStorageBreakdown,
+    showIntentActivityLog, setShowIntentActivityLog,
+
+    // ── Cloud sync ────────────────────────────────────────────────────────────
+    cloudSyncConfig, setCloudSyncConfig,
+    cloudSyncStatus, setCloudSyncStatus,
+    cloudSyncError, setCloudSyncError,
+    cloudSyncRemoteUnreadable,
+    cloudSyncLastSynced, setCloudSyncLastSynced,
+    cloudSyncConflict, setCloudSyncConflict,
+    syncKeyReady, setSyncKeyReady,
+
+    // ── Obsidian ──────────────────────────────────────────────────────────────
+    obsidianConfig, setObsidianConfig,
+    obsidianLaunchOnWrite, setObsidianLaunchOnWrite,
+    obsidianCompletionDates, setObsidianCompletionDates,
+    obsidianSyncStatus, setObsidianSyncStatus,
+    obsidianSyncError, setObsidianSyncError,
+    obsidianVaultAccess, setObsidianVaultAccess,
+    obsidianSyncNotice, setObsidianSyncNotice,
+    obsidianLastSynced, setObsidianLastSynced,
+    wikilinkCandidates, setWikilinkCandidates,
+    unportableVaultFiles, setUnportableVaultFiles,
+
+    // ── TRMNL ─────────────────────────────────────────────────────────────────
+    trmnlConfig, setTrmnlConfig,
+    trmnlSyncStatus, setTrmnlSyncStatus,
+    trmnlLastSynced, setTrmnlLastSynced,
+
+    // ── Refs ──────────────────────────────────────────────────────────────────
+    autoBackupInProgressRef, syncAllRef,
+    cloudSyncDebounceRef, suppressCloudUploadRef, suppressTimestampRef,
+    suppressClearPendingRef, cloudSyncInProgressRef, cloudSyncInitialDoneRef,
+    cloudSyncDownloadRef,
+    obsidianVaultHandleRef, obsidianSyncInProgressRef, obsidianPrevTaskStateRef,
+    // The heartbeat ref carries the cycle's vault posture; the sync toast
+    // reads it to name the holding posture. #1556 put it in the deps object
+    // passed INTO useObsidianSync (the hook that returns it) instead of here,
+    // the boot-crash fix removed it from there, and the toast's posture check
+    // was left reading undefined on every platform (2026-09-08 finding).
+    bridgeHeartbeatRef,
+    obsidianTasksRef, obsidianInboxRef,
+    trmnlSyncTimerRef, trmnlLastPushRef, trmnlBackoffUntilRef, trmnlBackoffCountRef,
+    trmnlSyncInProgressRef, performTrmnlSyncRef,
+
+    // ── Functions – calendar sync ─────────────────────────────────────────────
+    syncWithCalendar, syncTaskCalendar, syncTaskCompletionToCalDAV,
+    nativeEventToTask, clearNativeEventOverride,
+    parseDatetime, parseICS, filterByDateWindow,
+
+    // ── Functions – data persistence ──────────────────────────────────────────
+    loadData, saveData,
+    cloudSyncDownload: () => cloudSyncEngineRef.current.download(),
+    // There is deliberately no bare-upload binding: the header button and the
+    // settings "Sync now" both run the full cycle (utils/syncNowAction.js), and
+    // a write with no read behind it is refused by the engine adapter anyway.
+    cloudSyncTest:     (cfg) => cloudSyncEngineRef.current.test(cfg),
+    // Manual "Sync now" for the WebDAV file tier (full merge cycle).
+    cloudSyncNow:      () => cloudSyncEngineRef.current.sync(),
+    // The way out of a server file that cannot be read (#2409): it reads once
+    // more and replaces the file only if that read is unreadable too.
+    cloudSyncReplaceRemote: () => cloudSyncEngineRef.current.replaceUnreadableRemote(),
+    // For the iCloud diagnostics dry-run merge (ICloudDiagnostics.jsx): the same
+    // payload and retention the real cycles use, read through the engine
+    // callbacks ref so they are current whenever the check runs.
+    buildSyncPayload:     () => engineCallbacksRef.current.buildPayload?.(),
+    getSyncRetentionDays: () => engineCallbacksRef.current.syncRetentionDays ?? 90,
+    // The conflict copy sweep, on demand from the diagnostics panel (Phase 8).
+    sweepConflictCopies:  () => conflictSweep.sweepNow(),
+    // Manual "Sync now" for the GLANCEvault DB tier + its surfaced status.
+    vaultSyncNow: async () => {
+      const eng = dbEngineRef.current;
+      if (!eng) return;
+      await eng.dbSyncCycle();
+      setVaultLastSynced(eng.getLastSynced?.() || new Date().toISOString());
+    },
+    // Called from the settings form right after enabling the vault, while the
+    // passphrase is in memory. Builds a transient engine with the REAL data
+    // callbacks and runs one full cycle — caching the root key AND doing the
+    // first sync — so data moves immediately on Save instead of waiting for the
+    // post-reload cadence. Returns { ok, error } so the form can surface failures
+    // (e.g. an unreachable vault) and roll back instead of reloading.
+    vaultBootstrapSync: async () => {
+      let bootErr = null;
+      let bootCode = null;
+      const eng = createDbEngine({
+        ...vaultEngineData(engineCallbacksRef),
+        onStatusChange: (s) => setVaultStatus(s),
+        onError:    (msg, code) => { if (msg) { bootErr = msg; bootCode = code; } },
+        onRowsSkipped: (count) => setVaultSkipped(count),
+      });
+      if (!eng) return { ok: false, error: 'GLANCEvault is not configured.' };
+      try {
+        await eng.dbSyncCycle();
+      } finally {
+        // Transient engine: retire it so no deferred cooldown-retry timer can
+        // ever fire a cycle against it after this one-shot bootstrap returns.
+        eng.dispose?.();
+      }
+      if (bootErr) return { ok: false, error: bootErr, code: bootCode };
+      setVaultError(null);
+      setVaultLastSynced(eng.getLastSynced?.() || new Date().toISOString());
+      return { ok: true };
+    },
+    vaultStatus, vaultError, vaultLastSynced, vaultSkipped,
+    // Reactive enablement flag for the header sync button. A vault enable/disable
+    // always reloads the app (CloudSyncSettingsForm), so a render-time read is current.
+    vaultEnabled: isVaultEnabled(),
+    syncAll,
+    performObsidianSync, loadWikiNote, saveWikiNote, loadNoteDescription, saveNoteDescription, openInObsidian, nativeClearVault,
+    linkProjectNote, unlinkProjectNote, createProjectNote,
+    performTrmnlSync,
+    performLocalBackup, performRemoteBackup,
+    buildAutoBackupPayload, loadAutoBackupHistory,
+    deleteLocalAutoBackup, deleteRemoteAutoBackup,
+    restoreFromAutoBackup, restoreFromRemoteBackup,
+    folderBackup, restoreFromBackupFolder,
+    exportBackup, restoreBackup,
+    handleFileUpload, handleBackupFileSelect, processImportFile, cancelImport, removeFileImportedEvents,
+    buildSyncPayload,
+    fetchAllDailyContent, fetchWeather,
+  };
+
+  const featuresCtx = {
+    // ── Routines ──────────────────────────────────────────────────────────────
+    routineDefinitions, setRoutineDefinitions,
+    todayRoutines, setTodayRoutines,
+    routinesDate, setRoutinesDate,
+    removedTodayRoutineIds, setRemovedTodayRoutineIds,
+    showRoutinesDashboard, setShowRoutinesDashboard,
+    dashboardSelectedChips, setDashboardSelectedChips,
+    routineAddingToBucket, setRoutineAddingToBucket,
+    routineNewChipName, setRoutineNewChipName,
+    routineTimePickerChipId, setRoutineTimePickerChipId,
+    routineDeleteConfirm, setRoutineDeleteConfirm,
+    routineFocusedChipId, setRoutineFocusedChipId,
+    routineDurationEditId, setRoutineDurationEditId,
+    routinesEnabled, setRoutinesEnabled,
+    routineCompletions, setRoutineCompletions, toggleRoutineCompletion,
+    selectTodayChipsForOwner,
+
+    // ── Habits & Routines multi-user ──────────────────────────────────────────
+    hrViewUserSyncId, setHrViewUserSyncId,
+    ownedBy, managedBy,
+    hasUnownedRoutines, claimUnownedRoutines,
+    hasUnownedFrames, claimUnownedFrames,
+
+    // ── Habits ────────────────────────────────────────────────────────────────
+    habits, setHabits,
+    habitLogs, setHabitLogs,
+    habitsEnabled, setHabitsEnabled,
+    joboEnabled, setJoboEnabled,
+    aspireEnabled, setAspireEnabled,
+    joboRecords, joboLoaded, joboWritable, joboError, recordJobo, reloadJobo, recordJoboUndo,
+    showHabitModal, setShowHabitModal,
+    editingHabit, setEditingHabit,
+    draggedHabitIdx, setDraggedHabitIdx,
+    habitOverflowOpen, setHabitOverflowOpen,
+    habitLongPressId, setHabitLongPressId,
+    habitEditingCountId, setHabitEditingCountId,
+    habitDayPopup, setHabitDayPopup,
+    activeHabits, managedHabits, habitStreaks,
+    hasUnownedHabits, claimUnownedHabits,
+    habitLongPressTimer,
+    habitLongPressOpenedAt,
+
+    // ── Focus mode ────────────────────────────────────────────────────────────
+    showFocusMode, setShowFocusMode,
+    focusPhase, setFocusPhase,
+    focusTimerSeconds, setFocusTimerSeconds,
+    focusCycleCount, setFocusCycleCount,
+    focusSessionStart, setFocusSessionStart,
+    focusWorkMinutes, setFocusWorkMinutes,
+    focusBreakMinutes, setFocusBreakMinutes,
+    focusLongBreakMinutes, setFocusLongBreakMinutes,
+    focusCompletedTasks, setFocusCompletedTasks,
+    focusShowStats, setFocusShowStats,
+    focusShowSettings, setFocusShowSettings,
+    focusTimerRunning, setFocusTimerRunning,
+    focusTaskMinutes, setFocusTaskMinutes,
+    focusBlockTasks, setFocusBlockTasks,
+    focusLog, setFocusLog,
+    focusLogModalDate, setFocusLogModalDate,
+    wakeLockSentinel, focusModeAvailable,
+    focusDoReview: focusDo.review, saveFocusDo: focusDo.save,
+    dismissFocusDo: focusDo.dismiss,
+
+    // ── AI / Voice ────────────────────────────────────────────────────────────
+    aiConfig, setAiConfig, aiSuppressed, aiEnvKeys,
+    brainDump,
+    aiConnectionStatus, setAiConnectionStatus,
+    aiConnectionMessage, setAiConnectionMessage,
+    aiOllamaHelp, setAiOllamaHelp,
+    showVoiceInput, setShowVoiceInput,
+    voiceIsRecording, setVoiceIsRecording,
+    voiceIsTranscribing, setVoiceIsTranscribing,
+    voiceTranscript, setVoiceTranscript,
+    voiceParsedTasks, setVoiceParsedTasks,
+    voiceTaskTimePickerIdx, setVoiceTaskTimePickerIdx,
+    voiceParsedEdits, setVoiceParsedEdits,
+    voiceIsParsing, setVoiceIsParsing,
+    voiceParseError, setVoiceParseError,
+    voiceEditingParsed, setVoiceEditingParsed,
+    voiceManualMode, setVoiceManualMode,
+    voiceMicError, setVoiceMicError,
+    voiceCanRecord,
+    taskAISuggestion, setTaskAISuggestion,
+    taskAISuggestionLoading, setTaskAISuggestionLoading,
+    triggerTaskAISuggestion,
+    aiSubtasksLoadingForTask, setAiSubtasksLoadingForTask,
+
+    // ── Weekly review / AI summaries ──────────────────────────────────────────
+    showWeeklyReview, setShowWeeklyReview,
+    showWeeklyReviewTimePicker, setShowWeeklyReviewTimePicker,
+    showWeeklyReviewReminder, setShowWeeklyReviewReminder,
+    showMorningTimePicker, setShowMorningTimePicker,
+    morningGlanceText, setMorningGlanceText,
+    morningGlanceLoading, setMorningGlanceLoading,
+    morningGlanceDismissed, setMorningGlanceDismissed,
+    morningGlanceError, setMorningGlanceError,
+    eveningGlanceText, setEveningGlanceText,
+    eveningGlanceLoading, setEveningGlanceLoading,
+    eveningGlanceDismissed, setEveningGlanceDismissed,
+    eveningGlanceError, setEveningGlanceError,
+    weeklyAISummary, setWeeklyAISummary,
+    weeklyAILoading, setWeeklyAILoading,
+    weeklyAIError, setWeeklyAIError,
+
+    // ── GTD Frames ────────────────────────────────────────────────────────────
+    gtdFrames, setGtdFrames, myFrames,
+    frameSets, frameSetsLoaded, createFrameSet, renameFrameSet, switchFrameSet, setFrameSetPeriods, deleteFrameSet,
+    moveFrameToSet,
+    showFramesModal, setShowFramesModal,
+    framesModalTab, setFramesModalTab,
+    editingFrame, setEditingFrame,
+    smartScheduleResults, setSmartScheduleResults,
+    smartScheduleLoading, setSmartScheduleLoading,
+    smartScheduleError, setSmartScheduleError,
+    smartScheduleAccepted, setSmartScheduleAccepted,
+    showRescheduleModal, setShowRescheduleModal,
+    rescheduleResults, setRescheduleResults,
+    rescheduleLoading, setRescheduleLoading,
+    rescheduleError, setRescheduleError,
+    rescheduleAccepted, setRescheduleAccepted,
+    frameContextMenu, setFrameContextMenu,
+    quickAddFrameModal, setQuickAddFrameModal,
+    frameAdjustModal, setFrameAdjustModal,
+    frameAdjustTimeField, setFrameAdjustTimeField,
+    frameScheduleModal, setFrameScheduleModal,
+    frameNudgeSuggestion, setFrameNudgeSuggestion,
+    frameNudgeLoading, setFrameNudgeLoading,
+    frameNudgeError, setFrameNudgeError,
+    frameNudgeNotice,
+    frameNudgeDismissedKey, setFrameNudgeDismissedKey,
+
+    // ── Goals & Projects ──────────────────────────────────────────────────────
+    goals, setGoals,
+    projects, setProjects,
+    areas, setAreas,
+    goalsAreaFilter, setGoalsAreaFilter,
+    goalsViewMode, setGoalsViewMode,
+    showCompletedGoals, setShowCompletedGoals,
+    hgVisibleProjects,
+    desktopSpace, setDesktopSpace, toggleDesktopSpace, goalsSpaceKeysRef,
+    showGoalsDashboard, setShowGoalsDashboard,
+    goalsDashboardFocusId, setGoalsDashboardFocusId,
+    goalsDashboardFocusProjectId, setGoalsDashboardFocusProjectId,
+    goalsDashboardFocusTab, setGoalsDashboardFocusTab,
+    goalsProjectsEnabled, setGoalsProjectsEnabled,
+    addGoal, updateGoal, deleteGoal,
+    addArea, updateArea, deleteArea, reorderAreas,
+    addProject, updateProject, deleteProject, moveProject,
+    applyTaskDefaultsToProjects,
+    plannerProjectId, setPlannerProjectId,
+    projectFilter, setProjectFilter,
+    // 计划卡片 → 日历：切到日历空间、定位到项目开始日、月历聚焦该项目。
+    calendarFocusProjectId, setCalendarFocusProjectId,
+    showProjectInCalendar: (targetProjectId) => {
+      const target = (projects || []).find((p) => p.id === targetProjectId);
+      if (!target) return;
+      setPlannerCalendarMode('month');
+      // 桌面与手机都切到月视图，否则跳过去会停在时间线，看不见聚焦的计划。
+      setViewMode('month');
+      setMobileViewMode('month');
+      setCalendarFocusProjectId(targetProjectId);
+      const anchor = target.startDate || target.targetDate;
+      if (anchor) setSelectedDate(new Date(`${anchor}T12:00:00`));
+      setDesktopSpace('calendar');
+      setMobileActiveTab('timeline');
+      setMobileSettingsView('main');
+    },
+
+    // ── Multi-user ────────────────────────────────────────────────────────────
+    multiUserEnabled, setMultiUserEnabled,
+    // Reactive: cloudSyncConfig is state, so this recomputes on every WebDAV
+    // config change. isVaultEnabled() reads localStorage, but a vault
+    // enable/disable always reloads the app (CloudSyncSettingsForm), so a
+    // render-time read is current. Multi-user is meaningless without one of
+    // these sync tiers, so settings gate the toggle on it.
+    cloudSyncConfigured: canEnableMultiUser({
+      cloudSyncEnabled: cloudSyncConfig?.enabled,
+      vaultEnabled: isVaultEnabled(),
+      // Reactive too: useDirectAccessStatus re-renders on connect, disconnect
+      // and the per-device switch.
+      directAccessEnabled: directAccessStatus.connected && directAccessStatus.enabled,
+    }),
+    users, setUsers,
+    meUserSyncId, setMeUserSyncId,
+    isVisibleForUser,
+
+    // ── Reminders ─────────────────────────────────────────────────────────────
+    reminderSettings, setReminderSettings,
+    showRemindersSettings, setShowRemindersSettings,
+    activeReminders, setActiveReminders,
+
+    // ── Refs ──────────────────────────────────────────────────────────────────
+    voiceRecorderRef, voiceAudioChunksRef, voiceAutoStartRef,
+    voiceAllTagsRef, voiceBuildTaskContextRef, voiceResolveTaskMatchRef,
+    lastWeeklyReviewFiredRef, weeklyReviewDismissedRef,
+    focusTimerRef, handleFocusTimerEndRef, focusModeAvailableRef,
+    syncHealthConnectHabitsRef,
+
+    // ── Functions – routines ──────────────────────────────────────────────────
+    openRoutinesDashboard, addRoutineChip, deleteRoutineChip,
+    toggleRoutineChipSelection, handleRoutinesDone,
+
+    // ── Functions – habits ────────────────────────────────────────────────────
+    getTodayHabitCount, incrementHabit, setHabitCount,
+    addHabit, updateHabit, archiveHabit, deleteHabit, reorderHabits,
+    addStepsHabit, addSleepHabit, healthPerms,
+
+    // ── Functions – focus mode ────────────────────────────────────────────────
+    enterFocusMode, exitFocusMode, skipFocusPhase,
+    startFocusTimer, dismissFocusStats, handleFocusTimerEnd,
+    focusCompleteTask, focusToggleSubtask, focusAddSubtask,
+    focusDeleteSubtask, focusUpdateSubtaskTitle, focusMoveSubtask, focusUpdateTaskNotes,
+    computeFocusBlockTasks,
+
+    // ── HyperGLANCE ───────────────────────────────────────────────────────────
+    showHyperGlanceMode, setShowHyperGlanceMode,
+    hyperGlanceProjectId, setHyperGlanceProjectId,
+    hyperGlanceSessionDate, setHyperGlanceSessionDate,
+    hgTimerSeconds, setHgTimerSeconds,
+    hgTimerRunning, setHgTimerRunning,
+    hgTimerPhase, setHgTimerPhase,
+    hgWorkMinutes, setHgWorkMinutes,
+    hgBreakMinutes, setHgBreakMinutes,
+    hgLongBreakMinutes, setHgLongBreakMinutes,
+    hgCycleCount, setHgCycleCount,
+    hgExitConfirm, setHgExitConfirm,
+    hgShowSettings, setHgShowSettings,
+    hgCompleted, setHgCompleted,
+    enterHyperGlanceMode, exitHyperGlanceMode, completeHyperGlanceSession,
+    startHyperGlanceTimer, skipHyperGlancePhase,
+    hgContextMenu, setHgContextMenu,
+    hgAdjustModal, setHgAdjustModal,
+    hgAdjustTimeField, setHgAdjustTimeField,
+    openHGAdjust, saveHGAdjust, cancelHGSession,
+    pendingEditProjectId, setPendingEditProjectId,
+
+    // ── Functions – GTD / AI ──────────────────────────────────────────────────
+    saveFrame, deleteFrame, skipFrameForDay,
+    openFrameAdjust, openFrameSchedule, saveFrameAdjust,
+    getFrameInstancesForDate, dialFramesForDate,
+    getDayWindow, setDayWindow, clearDayWindow,
+    dayWindowMenuOpen, setDayWindowMenuOpen,
+    runSmartSchedule, applySmartSchedule,
+    runReschedule, applyReschedule,
+    computeAvailableSlots,
+    generateFrameNudge, generateMorningSummary, generateEveningReflection,
+    generateWeeklyAISummary, generateAISubtasks,
+    dismissMorningGlance, dismissEveningGlance,
+    voiceParseWithAI, voiceStartRecording, voiceStopRecording,
+    voiceApplyAllChanges, voiceHasTranscription,
+    buildTaskContextForAI, resolveTaskMatch,
+
+    // ── Functions – reminders ─────────────────────────────────────────────────
+    applyReminderPreset, updateCategoryReminder,
+    snoozeReminder, dismissReminder, dismissAllReminders,
+  };
+
+  if (isTrayMode) {
+    return (
+      <DayPlannerContext.Provider value={ctx}>
+      <SyncContext.Provider value={syncCtx}>
+      <FeaturesContext.Provider value={featuresCtx}>
+        <TrayApp bgClass={bgClass} darkMode={darkMode} />
+      </FeaturesContext.Provider>
+      </SyncContext.Provider>
+      </DayPlannerContext.Provider>
+    );
+  }
+
+  return (
+    <DayPlannerContext.Provider value={ctx}>
+    <SyncContext.Provider value={syncCtx}>
+    <FeaturesContext.Provider value={featuresCtx}>
+    <div className={`app-shell ${bgClass}`} style={{ paddingTop: 'env(safe-area-inset-top)' }}
+      onContextMenu={(e) => {
+        // Allow native context menu on inputs/textareas/contenteditable
+        if (['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName) || e.target.isContentEditable) return;
+        // Allow elements that explicitly opt-in via data-ctx-menu
+        if (e.target.closest('[data-ctx-menu]')) return;
+        e.preventDefault();
+      }}
+    >
+      {/* Safe-area cover: fills the status bar inset with the header color so
+           bg-gray-900 (which has a blue tint) doesn't peek through as a visible line */}
+      <div className={`fixed top-0 left-0 right-0 ${cardBg} z-[60]`} style={{ height: 'env(safe-area-inset-top, 0px)' }} />
+      {/* Landscape blocker overlay for phones only (not tablets or narrow desktop windows) */}
+      {isPhone && isLandscape && (
+        <div className={`fixed inset-0 z-[9999] flex flex-col items-center justify-center gap-4 ${bgClass}`}>
+          <Smartphone className={`w-12 h-12 ${darkMode ? 'text-gray-500' : 'text-stone-400'} -rotate-90`} />
+          <p className={`${darkMode ? 'text-gray-400' : 'text-stone-500'} text-center px-8`}>
+            Please rotate your device to portrait mode
+          </p>
+        </div>
+      )}
+      {isMobile ? (
+        <MobileLayout />
+      ) : (
+        <DesktopLayout />
+      )}
+
+      {showTimePicker && (
+        <ClockTimePicker
+          value={newTask.startTime}
+          onChange={(time) => setNewTask({ ...newTask, startTime: time })}
+          onClose={() => setShowTimePicker(false)}
+          darkMode={darkMode} isTablet={isTablet} use24HourClock={use24HourClock}
+        />
+      )}
+
+      {showDatePicker && (
+        <DatePicker
+          value={newTask.date}
+          onChange={(date) => setNewTask({ ...newTask, date })}
+          onClose={() => setShowDatePicker(false)}
+        />
+      )}
+
+      {deadlinePickerTaskId && (
+        <DatePicker
+          value={deadlinePickerTaskId === 'newTask'
+            ? (newTask.deadline || dateToString(new Date()))
+            : (unscheduledTasks.find(t => t.id === deadlinePickerTaskId)?.deadline || dateToString(new Date()))}
+          onChange={(date) => {
+            if (deadlinePickerTaskId === 'newTask') {
+              setNewTask({ ...newTask, deadline: date });
+            } else {
+              setDeadline(deadlinePickerTaskId, date);
+            }
+            setDeadlinePickerTaskId(null);
+          }}
+          onClose={() => setDeadlinePickerTaskId(null)}
+        />
+      )}
+
+      {showRecurrenceEndDatePicker && (
+        <DatePicker
+          value={(() => {
+            if (showRecurrenceEndDatePicker.source === 'edit') {
+              const tmpl = recurringTasks.find(t => t.id === showRecurrenceEndDatePicker.templateId);
+              return tmpl?.recurrence?.endDate || dateToString(new Date());
+            }
+            return newTask.recurrence?.endDate || dateToString(new Date());
+          })()}
+          onChange={(date) => {
+            if (showRecurrenceEndDatePicker.source === 'edit') {
+              updateRecurrenceEndCondition(showRecurrenceEndDatePicker.templateId, { endDate: date });
+            } else {
+              const { maxOccurrences: _m, ...rest } = newTask.recurrence;
+              setNewTask({ ...newTask, recurrence: { ...rest, endDate: date } });
+            }
+            setShowRecurrenceEndDatePicker(null);
+          }}
+          onClose={() => setShowRecurrenceEndDatePicker(null)}
+        />
+      )}
+
+      {dailyNotesModalDate && (
+        <DailyNotesModal
+          dateStr={dailyNotesModalDate}
+          note={dailyNotes[dailyNotesModalDate]}
+          onSave={updateDailyNote}
+          onClose={() => setDailyNotesModalDate(null)}
+          darkMode={darkMode}
+          isMobile={isMobile}
+          template={dailyNoteTemplate}
+          loadFresh={loadDailyNoteFresh}
+        />
+      )}
+
+      {/* Focus Log Modal */}
+      {focusLogModalDate && (() => {
+        const fmtMin = (min) => formatDuration(min, t);
+        const dayData = focusLog[focusLogModalDate] || { totalMinutes: 0, sessions: 0, cyclesCompleted: 0, tasksCompleted: 0 };
+        const displayDate = formatLocalizedDate(new Date(focusLogModalDate + 'T12:00:00'), { weekday: 'long', month: 'short', day: 'numeric' });
+
+        // Last 7 days ending on focusLogModalDate
+        const anchorDate = new Date(focusLogModalDate + 'T12:00:00');
+        const last7 = Array.from({ length: 7 }, (_, i) => {
+          const d = new Date(anchorDate);
+          d.setDate(d.getDate() - (6 - i));
+          return dateToString(d);
+        });
+        const last7Data = last7.map(ds => focusLog[ds] || { totalMinutes: 0, sessions: 0, cyclesCompleted: 0, tasksCompleted: 0 });
+        const totalMin7 = last7Data.reduce((s, d) => s + d.totalMinutes, 0);
+        const activeDays7 = last7Data.filter(d => d.totalMinutes > 0).length;
+        const avgMin7 = activeDays7 > 0 ? Math.round(totalMin7 / activeDays7) : 0;
+        const sessions7 = last7Data.reduce((s, d) => s + d.sessions, 0);
+        const maxMin7 = Math.max(...last7Data.map(d => d.totalMinutes), 1);
+
+        // Streak: consecutive days with focus sessions ending on focusLogModalDate
+        let streak = 0;
+        for (let i = 6; i >= 0; i--) {
+          if (last7Data[i].totalMinutes > 0) streak++;
+          else break;
+        }
+        const dayLetters = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
+
+        const Tile = ({ value, label }) => (
+          <div className={`${darkMode ? 'bg-gray-700/50' : 'bg-stone-50'} rounded-lg p-3 flex-1`}>
+            <div className={`text-lg font-bold ${textPrimary}`}>{value}</div>
+            <div className={`text-xs ${textSecondary} mt-0.5`}>{label}</div>
+          </div>
+        );
+
+        return (
+          <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-[60]" onClick={() => setFocusLogModalDate(null)}>
+            <div
+              className={`${cardBg} rounded-xl shadow-xl p-5 max-w-xs w-full mx-4 ${borderClass} border`}
+              onClick={(e) => e.stopPropagation()}
+            >
+              {/* Header */}
+              <div className="flex items-center justify-between mb-4">
+                <div className="flex items-center gap-2">
+                  <Target size={16} className="text-purple-500" />
+                  <span className={`font-semibold text-sm ${textPrimary}`}>{t('app.focusLog')}</span>
+                  <span className={`text-xs ${textSecondary}`}>{displayDate}</span>
+                </div>
+                <button
+                  onClick={() => setFocusLogModalDate(null)}
+                  className={`p-1 rounded ${darkMode ? 'hover:bg-white/10' : 'hover:bg-stone-100'} transition-colors`}
+                >
+                  <X size={16} className={textSecondary} />
+                </button>
+              </div>
+
+              {/* This day */}
+              <div className={`text-xs font-semibold uppercase tracking-wider ${textSecondary} mb-2`}>{t('app.thisDay')}</div>
+              {dayData.totalMinutes === 0 ? (
+                <p className={`text-sm ${textSecondary} italic mb-4`}>{t('app.noFocusSessions')}</p>
+              ) : (
+                <div className="flex gap-2 mb-4">
+                  <Tile value={fmtMin(dayData.totalMinutes)} label="Focus time" />
+                  <Tile value={dayData.sessions} label={dayData.sessions === 1 ? 'Session' : 'Sessions'} />
+                  <Tile value={dayData.tasksCompleted} label={dayData.tasksCompleted === 1 ? 'Task done' : 'Tasks done'} />
+                </div>
+              )}
+
+              {/* Last 7 days */}
+              <div className={`text-xs font-semibold uppercase tracking-wider ${textSecondary} mb-2`}>{t('app.last7Days')}</div>
+              {/* Mini bar chart */}
+              <div className="flex items-end gap-1 h-12 mb-1">
+                {last7Data.map((d, i) => {
+                  const pct = d.totalMinutes / maxMin7;
+                  const isAnchor = last7[i] === focusLogModalDate;
+                  return (
+                    <div key={i} className="flex-1 flex flex-col items-center gap-0.5 h-full">
+                      <div className="flex-1 w-full flex items-end">
+                        <div
+                          className="w-full rounded-sm"
+                          style={{
+                            height: d.totalMinutes > 0 ? `${Math.max(pct * 100, 8)}%` : '3px',
+                            backgroundColor: d.totalMinutes > 0
+                              ? (isAnchor ? '#a855f7' : (darkMode ? '#7c3aed80' : '#c4b5fd'))
+                              : (darkMode ? '#374151' : '#e7e5e4'),
+                          }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+              <div className="flex gap-1 mb-3">
+                {last7.map((ds, i) => (
+                  <div key={i} className={`flex-1 text-center text-[10px] ${ds === focusLogModalDate ? 'text-purple-500 font-bold' : textSecondary}`}>
+                    {dayLetters[new Date(ds + 'T12:00:00').getDay()]}
+                  </div>
+                ))}
+              </div>
+              {totalMin7 === 0 ? (
+                <p className={`text-sm ${textSecondary} italic`}>{t('app.noFocusLast7')}</p>
+              ) : (
+                <div className="flex gap-2">
+                  <Tile value={fmtMin(totalMin7)} label="Total" />
+                  <Tile value={fmtMin(avgMin7)} label="Avg / active day" />
+                  <Tile value={`${streak}d`} label="Streak" />
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Empty Bin / Recurrence Modals */}
+      <EmptyBinConfirmModal />
+
+
+      {/* Storage Breakdown Modal */}
+      <StorageBreakdownModal />
+      <IntentActivityLogModal />
+
+
+      <RecurringDeleteModal />
+      <RecurringEditModal />
+
+      <EditRecurrenceModal />
+
+      {/* Import Calendar Modal */}
+      <ImportCalendarModal />
+
+
+      {/* First-run iCloud restore choice. Sits alongside the WebDAV conflict
+          dialog below, which covers the same moment for the file tier. */}
+      <ICloudFirstRunModal
+        info={iCloudSync.firstRun}
+        onRestore={iCloudSync.acceptFirstRun}
+        onStartFresh={iCloudSync.declineFirstRun}
+        cardBg={cardBg}
+        borderClass={borderClass}
+        textPrimary={textPrimary}
+        textSecondary={textSecondary}
+        darkMode={darkMode}
+      />
+
+      {cloudSyncConflict && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
+          <div
+            className={`${cardBg} rounded-lg shadow-xl p-6 ${borderClass} border max-w-sm w-full mx-4`}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center gap-3 mb-4">
+              <div className="p-2 rounded-full bg-blue-100 dark:bg-blue-900/30">
+                <Cloud size={20} className="text-blue-600 dark:text-blue-400" />
+              </div>
+              <h3 className={`text-lg font-semibold ${textPrimary}`}>{t('app.existingDataFound')}</h3>
+            </div>
+            <p className={`${textSecondary} mb-2`}>
+              Your cloud server already has synced data. What would you like to do?
+            </p>
+            <p className={`text-xs ${textSecondary} mb-4`}>
+              Last modified: {new Date(cloudSyncConflict.remoteModified).toLocaleString()}
+            </p>
+            <div className="space-y-2">
+              <button
+                onClick={async () => {
+                  const localData = buildSyncPayload().data;
+                  const { data: mergedData, remoteChanged } = mergeSyncData(localData, cloudSyncConflict.remoteData, syncRetentionDays);
+                  const conflictEtag = cloudSyncConflict.etag;
+                  applyEngineData(mergedData);
+                  const now = new Date().toISOString();
+                  localStorage.setItem('day-planner-cloud-sync-local-modified', now);
+                  setCloudSyncLastSynced(now);
+                  localStorage.setItem('day-planner-cloud-sync-last-synced', now);
+                  setCloudSyncConflict(null);
+                  cloudSyncInitialDoneRef.current = true;
+                  if (remoteChanged) {
+                    // Pass merged data directly — React state is stale after applyEngineData.
+                    // Keep the lock held (skipLockCheck:true) until the upload completes.
+                    const mergedPayload = { version: 2, lastModified: now, data: mergedData };
+                    await cloudSyncEngineRef.current.upload({ prebuiltPayload: mergedPayload, skipLockCheck: true, etag: conflictEtag });
+                  } else {
+                    setCloudSyncStatus('success');
+                    setTimeout(() => setCloudSyncStatus((s) => s === 'success' ? 'idle' : s), 3000);
+                  }
+                  cloudSyncInProgressRef.current = false;
+                }}
+                className={`w-full px-4 py-3 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-left transition-colors`}
+              >
+                <div className="font-medium">{t('app.mergeBoth')}</div>
+                <div className="text-sm text-blue-100">{t('app.mergeBothHint')}</div>
+              </button>
+              <button
+                onClick={() => {
+                  applyEngineData(cloudSyncConflict.remoteData);
+                  localStorage.setItem('day-planner-cloud-sync-local-modified', cloudSyncConflict.remoteModified);
+                  const now = new Date().toISOString();
+                  setCloudSyncLastSynced(now);
+                  localStorage.setItem('day-planner-cloud-sync-last-synced', now);
+                  setCloudSyncConflict(null);
+                  cloudSyncInProgressRef.current = false;
+                  cloudSyncInitialDoneRef.current = true;
+                  setCloudSyncStatus('success');
+                  setTimeout(() => setCloudSyncStatus((s) => s === 'success' ? 'idle' : s), 3000);
+                }}
+                className={`w-full px-4 py-3 ${darkMode ? 'bg-gray-700 hover:bg-gray-600' : 'bg-stone-100 hover:bg-stone-200'} ${textPrimary} rounded-lg text-left transition-colors`}
+              >
+                <div className="font-medium">{t('app.useServerData')}</div>
+                <div className={`text-sm ${textSecondary}`}>{t('app.useServerDataHint')}</div>
+              </button>
+              <button
+                onClick={async () => {
+                  const conflictEtag = cloudSyncConflict.etag;
+                  setCloudSyncConflict(null);
+                  cloudSyncInitialDoneRef.current = true;
+                  const now = new Date().toISOString();
+                  localStorage.setItem('day-planner-cloud-sync-last-synced', now);
+                  setCloudSyncLastSynced(now);
+                  // Keep the lock held (skipLockCheck:true) until the upload completes.
+                  await cloudSyncEngineRef.current.upload({ skipLockCheck: true, etag: conflictEtag });
+                  cloudSyncInProgressRef.current = false;
+                }}
+                className={`w-full px-4 py-3 ${darkMode ? 'bg-gray-700 hover:bg-gray-600' : 'bg-stone-100 hover:bg-stone-200'} ${textPrimary} rounded-lg text-left transition-colors`}
+              >
+                <div className="font-medium">{t('app.useLocalData')}</div>
+                <div className={`text-sm ${textSecondary}`}>{t('app.useLocalDataHint')}</div>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Backup Modals */}
+      <RestoreConfirmModal />
+      <AutoBackupManagerModal />
+
+      {/* Above every editor and sheet (the task editor is z-[80], the
+          dialogs z-[200]): a message about what the user just did has to be
+          seen where they did it, not found behind the form afterwards. */}
+      {syncNotification && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-[300]" data-sync-notification onClick={() => setSyncNotification(null)}>
+          <div
+            className={`${cardBg} rounded-lg shadow-xl p-6 ${borderClass} border max-w-sm w-full mx-4`}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center gap-3 mb-4">
+              <div className={`p-2 rounded-full ${
+                syncNotification.type === 'success' ? 'bg-green-100 dark:bg-green-900/30' :
+                syncNotification.type === 'error' ? 'bg-red-100 dark:bg-red-900/30' :
+                'bg-blue-100 dark:bg-blue-900/30'
+              }`}>
+                {syncNotification.type === 'success' ? (
+                  <Check size={20} className="text-green-600 dark:text-green-400" />
+                ) : syncNotification.type === 'error' ? (
+                  <AlertCircle size={20} className="text-red-600 dark:text-red-400" />
+                ) : (
+                  <RefreshCw size={20} className="text-blue-600 dark:text-blue-400" />
+                )}
+              </div>
+              <h3 className={`text-lg font-semibold ${textPrimary}`}>
+                {syncNotification.title ? syncNotification.title :
+                 syncNotification.type === 'success' ? 'Sync Complete' :
+                 syncNotification.type === 'error' ? 'Sync Failed' : 'Calendar Sync'}
+              </h3>
+            </div>
+            <p className={`${textSecondary} mb-6`}>
+              {syncNotification.message}
+            </p>
+            <div className="flex justify-end">
+              <button
+                onClick={() => setSyncNotification(null)}
+                className={`px-4 py-2 ${
+                  syncNotification.type === 'success' ? 'bg-green-600 hover:bg-green-700' :
+                  syncNotification.type === 'error' ? 'bg-red-600 hover:bg-red-700' :
+                  'bg-blue-600 hover:bg-blue-700'
+                } text-white rounded-lg`}
+              >
+                OK
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Undo/Redo toast, above the dialogs (components/UndoToast.jsx). */}
+      {undoToast && (
+        <UndoToast
+          toast={undoToast}
+          setToast={setUndoToast}
+          darkMode={darkMode}
+          isMobile={isMobile}
+          onUndo={performUndo}
+          onRedo={performRedo}
+          onFollowUp={openFollowUp}
+        />
+      )}
+
+      {showTagManager && (
+        <TagManagerModal
+          tasks={tasks}
+          unscheduledTasks={unscheduledTasks}
+          recurringTasks={recurringTasks}
+          onApply={applyTagEdit}
+          onClose={() => setShowTagManager(false)}
+          darkMode={darkMode}
+        />
+      )}
+
+      {peekTaskId != null && (
+        <TaskPeek
+          found={resolveTaskRef(peekTaskId, { tasks, unscheduledTasks, recurringTasks, recycleBin })}
+          backlinks={findBacklinks(peekTaskId, { tasks, unscheduledTasks })}
+          thread={peekThread}
+          darkMode={darkMode}
+          onClose={() => setPeekTaskId(null)}
+          // With a task form open, going to the task saves the form first, as
+          // its own Save would (#2231); the effect above goes once it closed.
+          savesForm={showAddTask}
+          onShow={() => {
+            if (showAddTask) document.querySelector('form[data-task-form]')?.requestSubmit();
+            setPeekGoTo({ id: peekTaskId, fromForm: showAddTask });
+            setPeekTaskId(null);
+          }}
+        />
+      )}
+
+      {/* Tablet: Timeline FABs — + (new task), Frames. They belong to the
+          calendar, so they stand down in the Goals & Projects space (`n` still
+          works there). */}
+      {isTablet && desktopSpace !== 'goals' && (
+        <>
+          {/* GTD Frames FAB */}
+          <button
+            onClick={() => { setShowFramesModal(true); setEditingFrame(null); }}
+            className={`fixed z-40 w-14 h-14 rounded-full shadow-lg active:opacity-90 flex items-center justify-center transition-colors ${darkMode ? 'bg-gray-700 text-gray-300' : 'bg-stone-200 text-stone-600'}`}
+            style={{ right: '1rem', bottom: '5.5rem' }}
+            title={`${t('settings.frames')} & ${t('shortcuts.smartSchedule')}`}
+          >
+            <LayoutGrid size={22} />
+          </button>
+          {/* + New task FAB */}
+          <button
+            onClick={openNewTaskForm}
+            className="fixed z-40 w-14 h-14 bg-blue-600 text-white rounded-full shadow-lg active:bg-blue-700 flex items-center justify-center transition-colors"
+            style={{ right: '1rem', bottom: '1.5rem' }}
+            title={t('shortcuts.newScheduledTask')}
+          >
+            <Plus size={28} />
+          </button>
+          {/* The GLANCE panel's own FABs (weekly review, daily summary, recycle
+              bin) are NOT here: they live in components/GlanceFabs.jsx with the
+              panel's other buttons, so one collapse handle folds all of them.
+              These timeline FABs stay — they belong to the calendar, not the
+              panel, and are reachable on every tab. */}
+        </>
+      )}
+
+      {/* Desktop: Timeline FABs — + (new task), Frames. Calendar-only, like
+          the tablet's above: hidden in the Goals & Projects space. */}
+      {!isTablet && !isMobile && desktopSpace !== 'goals' && (
+        <>
+          {/* GTD Frames FAB */}
+          <button
+            onClick={() => { setShowFramesModal(true); setEditingFrame(null); }}
+            className={`fixed z-40 w-14 h-14 rounded-full shadow-lg hover:opacity-90 flex items-center justify-center transition-colors ${darkMode ? 'bg-gray-700 text-gray-300' : 'bg-stone-200 text-stone-600'}`}
+            style={{ right: '1.5rem', bottom: '5.5rem' }}
+            title={`${t('settings.frames')} & ${t('shortcuts.smartSchedule')}`}
+          >
+            <LayoutGrid size={22} />
+          </button>
+          <button
+            onClick={openNewTaskForm}
+            className="fixed z-40 w-14 h-14 bg-blue-600 text-white rounded-full shadow-lg hover:bg-blue-700 flex items-center justify-center transition-colors"
+            style={{ right: '1.5rem', bottom: '1.5rem' }}
+            title={t('shortcuts.newScheduledTask')}
+          >
+            <Plus size={28} />
+          </button>
+          {/* GLANCE panel FABs: see the tablet branch above — they live in
+              components/GlanceFabs.jsx so one handle collapses the whole set. */}
+        </>
+      )}
+
+      {/* Desktop/Tablet: Recycle Bin Bottom Sheet */}
+      {!isMobile && <RecycleBinSheet variant="desktop" />}
+
+      {/* Desktop/Tablet: Daily Summary Bottom Card */}
+      {!isMobile && showMobileDailySummary && (
+        <div className="fixed inset-0 z-50 flex flex-col justify-end items-start" style={{ width: '320px' }} onClick={() => setShowMobileDailySummary(false)}>
+          <div className="bg-black/30 absolute inset-0" />
+          <div
+            className={`relative ${cardBg} rounded-t-2xl shadow-xl max-h-[85vh] flex flex-col w-full`}
+            style={{ paddingBottom: '1rem' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Handle */}
+            <div className="flex justify-center pt-3 pb-1">
+              <div className={`w-10 h-1 rounded-full ${darkMode ? 'bg-gray-600' : 'bg-stone-300'}`} />
+            </div>
+            {/* Header */}
+            <div className="flex items-center justify-between px-4 py-3">
+              <div className="flex items-center gap-2">
+                <BarChart3 size={18} className={textSecondary} />
+                <span className={`font-semibold ${textPrimary}`}>{t('app.dailySummary')}</span>
+              </div>
+              <button onClick={() => setShowMobileDailySummary(false)} className={`p-1.5 rounded-lg ${darkMode ? 'bg-white/10 hover:bg-white/20' : 'bg-stone-100 hover:bg-stone-200'} transition-colors`} aria-label={t('common.close')}>
+                <X size={16} className={textSecondary} />
+              </button>
+            </div>
+            <div className="overflow-y-auto px-4 pb-2">
+              {actualTodayNonImportedTasks.length === 0 ? (
+                <p className={`text-sm ${textSecondary} text-center py-4`}>{t('app.noTasksToday')}</p>
+              ) : (() => {
+                const pct = Math.round(((actualTodayCompletedTasks.length + inboxCompletedTodayCount) / actualTodayNonImportedTasks.length) * 100);
+                const ringColor = pct >= 100 ? 'stroke-green-500' : pct >= 50 ? 'stroke-amber-500' : 'stroke-red-500';
+                return (
+                  <>
+                    <div className="flex items-center gap-4 mb-4">
+                      <div className="relative w-16 h-16 flex-shrink-0">
+                        <svg viewBox="0 0 36 36" className="w-16 h-16 -rotate-90">
+                          <circle cx="18" cy="18" r="15.5" fill="none" strokeWidth="3" className={darkMode ? 'stroke-gray-700' : 'stroke-gray-200'} />
+                          <circle cx="18" cy="18" r="15.5" fill="none" strokeWidth="3" strokeLinecap="round" className={ringColor}
+                            strokeDasharray={`${(pct / 100) * 97.4} 97.4`}
+                          />
+                        </svg>
+                        <span className={`absolute inset-0 flex items-center justify-center text-sm font-bold ${textPrimary}`}>{pct}%</span>
+                      </div>
+                      <div>
+                        <div className={`text-lg font-bold ${textPrimary}`}>{t('app.summaryProgress', { done: actualTodayCompletedTasks.length, total: actualTodayNonImportedTasks.length })}</div>
+                        {todayIncompleteTasks.length > 0 && (
+                          <button onClick={() => { setShowIncompleteTasks('today'); setShowMobileDailySummary(false); }} className="text-sm text-blue-500 hover:text-blue-600">
+                            {t('app.incompleteCount', { count: todayIncompleteTasks.length })}
+                          </button>
+                        )}
+                        {inboxCompletedTodayCount > 0 && (
+                          <div className={`text-sm ${textSecondary}`}>+ {t('app.inboxTasksDone', { count: inboxCompletedTodayCount })}</div>
+                        )}
+                        {goalsProjectsEnabled && projectTasksCompletedTodayCount > 0 && (
+                          <div className={`text-sm ${textSecondary}`}>+ {t('app.projectTasksDone', { count: projectTasksCompletedTodayCount })}</div>
+                        )}
+                        {consecutiveDayStreak > 1 && (
+                          <div className="flex items-center gap-1 text-sm text-orange-500 font-medium mt-0.5">
+                            <Flame size={13} />
+                            {t('app.dayStreak', { count: consecutiveDayStreak })}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                    {goalsProjectsEnabled && (
+                      <DaySummaryCallouts
+                        dueGoals={todayDueGoals} dueProjects={todayDueProjects}
+                        completedGoals={todayCompletedGoals} completedProjects={todayCompletedProjects}
+                        darkMode={darkMode}
+                      />
+                    )}
+                    <div className={`space-y-3 ${textSecondary}`}>
+                      <div className="flex items-center justify-between text-sm">
+                        <div className="flex items-center gap-2"><Clock size={14} className="text-orange-400" /> {t('app.timeSpent')}</div>
+                        <span className={`font-medium ${textPrimary}`}>{formatDuration(actualTodayCompletedMinutes + inboxCompletedTodayMinutes, t)}</span>
+                      </div>
+                      <div className="flex items-center justify-between text-sm">
+                        <div className="flex items-center gap-2"><Clock size={14} className="text-blue-400" /> {t('app.timePlanned')}</div>
+                        <span className={`font-medium ${textPrimary}`}>{formatDuration(actualTodayPlannedMinutes, t)}</span>
+                      </div>
+                      {actualTodayFocusMinutes > 0 && (
+                        <div className="flex items-center justify-between text-sm">
+                          <div className="flex items-center gap-2"><Target size={14} className="text-purple-400" /> {t('app.focusTime')}</div>
+                          <span className={`font-medium ${textPrimary}`}>{formatDuration(actualTodayFocusMinutes, t)}</span>
+                        </div>
+                      )}
+                    </div>
+                  </>
+                );
+              })()}
+
+              {/* Habit Streaks — collapsible, default collapsed */}
+              {habitsEnabled && activeHabits.length > 0 && (
+                <div className={`mt-4 pt-4 border-t ${borderClass}`}>
+                  <button
+                    className="flex items-center justify-between w-full mb-0"
+                    onClick={() => setDesktopStatsHabitsCollapsed(c => !c)}
+                  >
+                    <div className="flex items-center gap-2">
+                      <Flame size={18} className="text-orange-500" />
+                      <span className={`font-semibold ${textPrimary}`}>{t('app.habitTracker')}</span>
+                    </div>
+                    {desktopStatsHabitsCollapsed ? <ChevronDown size={16} className={textSecondary} /> : <ChevronUp size={16} className={textSecondary} />}
+                  </button>
+                  {!desktopStatsHabitsCollapsed && (
+                  <div className="space-y-2 mt-3">
+                    {(() => {
+                      const overflow = activeHabits.length > 5;
+                      const visible = overflow ? activeHabits.slice(0, 5) : activeHabits;
+                      const remaining = activeHabits.length - 5;
+                      return (
+                        <>
+                          {visible.map(habit => {
+                            const s = habitStreaks[habit.id] || { current: 0, best: 0 };
+                            const IconComp = HABIT_ICONS[habit.icon] || Target;
+                            const colorObj = HABIT_COLORS.find(c => c.name === habit.color) || HABIT_COLORS[0];
+                            return (
+                              <div key={habit.id} className="flex items-center gap-2">
+                                <IconComp size={16} style={{ color: colorObj.ring }} className="flex-shrink-0" />
+                                <span className={`text-sm flex-1 min-w-0 truncate ${textPrimary}`}>{habit.name}</span>
+                                <div className="flex items-center gap-3 flex-shrink-0">
+                                  <span className={`text-sm font-semibold ${s.current > 0 ? 'text-orange-500' : textSecondary}`}>
+                                    {t('app.dayStreak', { count: s.current })}
+                                  </span>
+                                  <span className={`text-xs ${textSecondary}`}>
+                                    {t('app.bestStreak', { days: s.best })}
+                                  </span>
+                                </div>
+                              </div>
+                            );
+                          })}
+                          {overflow && (
+                            <div className={`flex items-center gap-2 text-sm ${textSecondary}`}>
+                              <MoreHorizontal size={16} className="flex-shrink-0" />
+                              <span>{t('app.moreHabits', { count: remaining })}</span>
+                            </div>
+                          )}
+                        </>
+                      );
+                    })()}
+                  </div>
+                  )}
+                </div>
+              )}
+
+              {/* All-Time Summary — collapsible, default collapsed */}
+              <div className={`mt-4 pt-4 border-t ${borderClass}`}>
+                <button
+                  className="flex items-center justify-between w-full mb-0"
+                  onClick={() => setDesktopStatsAllTimeCollapsed(c => !c)}
+                >
+                  <div className="flex items-center gap-2">
+                    <TrendingUp size={18} className={textSecondary} />
+                    <span className={`font-semibold ${textPrimary}`}>{t('app.allTimeSummary')}</span>
+                  </div>
+                  {desktopStatsAllTimeCollapsed ? <ChevronDown size={16} className={textSecondary} /> : <ChevronUp size={16} className={textSecondary} />}
+                </button>
+                {!desktopStatsAllTimeCollapsed && (
+                <div className={`space-y-2 text-sm ${textSecondary} mt-3`}>
+                  {goalsProjectsEnabled && allTimeGoalsCreated > 0 && (
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2"><Flag size={14} className="text-amber-400" /> {t('app.goalsLabel')}</div>
+                      <span className={`font-medium ${textPrimary}`}>{t('app.completedRatio', { done: allTimeGoalsCompleted, total: allTimeGoalsCreated })}</span>
+                    </div>
+                  )}
+                  {goalsProjectsEnabled && allTimeProjectsCreated > 0 && (
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2"><FolderOpen size={14} className="text-blue-400" /> {t('app.projectsLabel')}</div>
+                      <span className={`font-medium ${textPrimary}`}>{t('app.completedRatio', { done: allTimeProjectsCompleted, total: allTimeProjectsCreated })}</span>
+                    </div>
+                  )}
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2"><CalendarDays size={14} className="text-blue-400" /> {t('app.tasksScheduled')}</div>
+                    <span className={`font-medium ${textPrimary}`}>{allTimeScheduledCount}</span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2"><CheckCircle size={14} className="text-green-400" /> {t('app.tasksCompleted')}</div>
+                    <span className={`font-medium ${textPrimary}`}>
+                      {allTimeCompletedCount}
+                      {allTimeIncompleteTasks.length > 0 && (
+                        <button
+                          onClick={() => { setShowIncompleteTasks('allTime'); setShowMobileDailySummary(false); }}
+                          className="ml-1 text-blue-500 hover:text-blue-400"
+                        >
+                          ({t('app.incompleteCount', { count: allTimeIncompleteTasks.length })})
+                        </button>
+                      )}
+                    </span>
+                  </div>
+                  {allTimeInboxCompletedCount > 0 && (
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2"><Inbox size={14} className="text-amber-400" /> {t('app.inboxDone')}</div>
+                      <span className={`font-medium ${textPrimary}`}>{allTimeInboxCompletedCount}</span>
+                    </div>
+                  )}
+                  {goalsProjectsEnabled && allTimeUnscheduledProjectDoneCount > 0 && (
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2"><FolderOpen size={14} className="text-green-400" /> {t('app.projectQueueDone')}</div>
+                      <span className={`font-medium ${textPrimary}`}>{allTimeUnscheduledProjectDoneCount}</span>
+                    </div>
+                  )}
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2"><Clock size={14} className="text-orange-400" /> {t('app.timeSpent')}</div>
+                    <span className={`font-medium ${textPrimary}`}>{formatDuration(totalCompletedMinutes + allTimeInboxCompletedMinutes + allTimeUnscheduledProjectDoneMinutes, t)}</span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2"><Clock size={14} className="text-blue-400" /> {t('app.timePlanned')}</div>
+                    <span className={`font-medium ${textPrimary}`}>{formatDuration(totalScheduledMinutes, t)}</span>
+                  </div>
+                  {allTimeFocusMinutes > 0 && (
+                    <>
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-2"><Target size={14} className="text-purple-400" /> {t('app.focusTime')}</div>
+                        <span className={`font-medium ${textPrimary}`}>{formatDuration(allTimeFocusMinutes, t)}</span>
+                      </div>
+                    </>
+                  )}
+                  {allTimeScheduledCount > 0 && (
+                    <div className="flex items-center justify-between pt-1">
+                      <div className="flex items-center gap-2"><Trophy size={14} className="text-amber-400" /> <span className={`font-semibold ${textPrimary}`}>{t('app.completionRate')}</span></div>
+                      <span className={`font-semibold ${textPrimary}`}>{Math.round((allTimeCompletedCount / allTimeScheduledCount) * 100)}%</span>
+                    </div>
+                  )}
+                </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Refocus timeline toast — all form factors except mobile list view.
+          Not over the Goals & Projects space: it replaces the calendar, but
+          timelineScrolledAway keeps its value, so the pill would point at a
+          timeline that is no longer on screen (#2134). */}
+      {timelineScrolledAway && effectiveViewMode === 'multi' && desktopSpace !== 'goals' && !((isMobile && (mobileViewMode === 'list' || mobileViewMode === 'sched' || mobileViewMode === 'month')) || tabletListView) && (
+        <RefocusTimelineToast isMobile={isMobile} onRefocus={() => { setTimelineScrolledAway(false); scrollToCurrentHour(true); }} />
+      )}
+
+      {/* Weekly Review Reminder Toast */}
+      <WeeklyReviewReminderCard />
+      {/* Reminder Toasts */}
+      <ReminderToasts />
+      {/* Obsidian Sync Toast */}
+      <ObsidianSyncToast />
+
+
+      {/* New Task Modals */}
+      {plannerProjectId && (() => {
+        const plannerProject = projects.find(p => p.id === plannerProjectId);
+        return plannerProject
+          ? <ProjectPlanner project={plannerProject} onClose={() => setPlannerProjectId(null)} />
+          : null;
+      })()}
+      <MobileNewTaskModal />
+      <DesktopNewTaskModal />
+
+
+      {/* AI Reschedule Modal */}
+      {showRescheduleModal && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50" onClick={() => setShowRescheduleModal(false)}>
+          <div className={`${cardBg} rounded-xl shadow-2xl max-w-lg w-full mx-4 max-h-[85vh] overflow-hidden flex flex-col`} onClick={e => e.stopPropagation()}>
+            <div className={`px-5 py-4 border-b ${borderClass} flex items-center justify-between`}>
+              <div className="flex items-center gap-2">
+                <CalendarDays size={18} className="text-orange-500" />
+                <h2 className={`text-lg font-bold ${textPrimary}`}>{t('app.rescheduleIncompleteTasks')}</h2>
+              </div>
+              <button onClick={() => setShowRescheduleModal(false)} className={`p-1.5 rounded-lg ${hoverBg} transition-colors`}>
+                <X size={20} className={textSecondary} />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto p-4">
+              <SmartSchedulePanel
+                mode="reschedule"
+                aiConfig={aiConfig}
+                inboxTasks={tasks.filter(t => t.date <= dateToString(new Date()) && !t.completed && !t.imported && !t.isExample && isVisibleForUser(t))}
+                smartScheduleResults={rescheduleResults}
+                smartScheduleLoading={rescheduleLoading}
+                smartScheduleError={rescheduleError}
+                smartScheduleAccepted={rescheduleAccepted}
+                setSmartScheduleAccepted={setRescheduleAccepted}
+                onRun={runReschedule}
+                onApply={applyReschedule}
+                onCancel={() => { setRescheduleResults(null); setRescheduleError(''); setShowRescheduleModal(false); }}
+                darkMode={darkMode}
+                textPrimary={textPrimary}
+                textSecondary={textSecondary}
+                borderClass={borderClass}
+                cardBg={cardBg}
+                hoverBg={hoverBg}
+                gtdFrames={gtdFrames}
+                formatTime={formatTime}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Prior-day habit summary popup */}
+      {habitDayPopup && (
+        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4" onClick={() => setHabitDayPopup(null)}>
+          <div className={`${cardBg} rounded-xl shadow-2xl border ${borderClass} max-w-sm w-full p-5`} onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-start justify-between mb-4">
+              <div>
+                <div className={`font-semibold ${textPrimary}`}>
+                  {formatLocalizedDate(new Date(habitDayPopup + 'T12:00:00'), { weekday: 'long', month: 'long', day: 'numeric' })}
+                </div>
+                <div className={`text-xs ${textSecondary} mt-0.5`}>{t('app.habitSummary')}</div>
+              </div>
+              <button onClick={() => setHabitDayPopup(null)} className={`${textSecondary} hover:${textPrimary} transition-colors`}><X size={18} /></button>
+            </div>
+            <div className="flex flex-wrap gap-3 justify-center">
+              {activeHabits.filter(h => (h.scheduledDays ?? [0,1,2,3,4,5,6]).includes(new Date(habitDayPopup + 'T12:00:00').getDay())).map(habit => (
+                <div key={habit.id} className="flex flex-col items-center gap-1">
+                  <div className="pointer-events-none">
+                    <HabitRing
+                      size={44}
+                      habit={habit}
+                      count={habitLogs[habitDayPopup]?.[habit.id] || 0}
+                      darkMode={darkMode}
+                      autoSynced={false}
+                    />
+                  </div>
+                  <span className={`text-[10px] text-center max-w-[52px] truncate ${textSecondary}`}>{habit.name}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Habit Management Modal */}
+      {showHabitModal && <HabitModal />}
+
+      {/* Routines Dashboard Modal */}
+      {showRoutinesDashboard && <RoutinesDashboardModal />}
+
+      {/* Focus Mode Overlay */}
+      {showFocusMode && <FocusModeModal />}
+
+      {/* HyperGLANCE Overlay */}
+      {showHyperGlanceMode && <HyperGlanceModeModal />}
+
+      {/* Day Dial — ambient 24-hour instrument view */}
+      {showDayDial && <DayDialModal />}
+
+      {/* Spotlight Search */}
+      {showSpotlight && <SpotlightModal />}
+      {showBucketList && <BucketListModal />}
+
+      {/* Brain dump. Before Settings on purpose: both sit at z-50, and the
+          dialog's model link opens Settings OVER it, text intact underneath. */}
+      <BrainDumpModal />
+
+      {/* Settings Modal */}
+      {showSettings && <SettingsModal />}
+
+      {/* Incomplete Tasks Modal */}
+      <IncompleteTasksModal />
+
+      {/* Help & Feedback Modal */}
+      {showHelpModal && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50" onClick={() => setShowHelpModal(false)}>
+          <div
+            className={`${cardBg} rounded-xl shadow-xl border ${borderClass} w-full max-w-sm mx-4 overflow-hidden`}
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Header */}
+            <div className={`flex items-center justify-between px-5 py-4 border-b ${borderClass}`}>
+              <div className="flex items-center gap-2">
+                <HelpCircle size={18} className="text-blue-500" />
+                <h2 className={`font-semibold ${textPrimary}`}>{t('app.helpFeedback')}</h2>
+              </div>
+              <button onClick={() => setShowHelpModal(false)} className={`p-1 rounded-lg ${darkMode ? 'hover:bg-white/10' : 'hover:bg-stone-100'}`}>
+                <X size={18} className={textSecondary} />
+              </button>
+            </div>
+
+            <div className="px-5 py-4 space-y-5">
+              <HelpLinks textSecondary={textSecondary} />
+
+              {/* Getting Started toggle */}
+              <div className={`pt-4 border-t ${borderClass}`}>
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className={`text-sm font-medium ${textPrimary}`}>{t('app.gettingStartedChecklist')}</p>
+                    <p className={`text-xs ${textSecondary} mt-0.5`}>{t('app.gettingStartedChecklistHint')}</p>
+                  </div>
+                  <button
+                    onClick={() => {
+                      if (gettingStartedDismissed) {
+                        localStorage.removeItem('gettingStartedDismissed');
+                        setGettingStartedDismissed(false);
+                      } else {
+                        setGettingStartedDismissed(true);
+                      }
+                    }}
+                    className={`relative w-10 h-6 rounded-full transition-colors flex-shrink-0 ${!gettingStartedDismissed ? 'bg-blue-500' : (darkMode ? 'bg-gray-600' : 'bg-stone-300')}`}
+                  >
+                    <span className={`absolute top-1 w-4 h-4 rounded-full bg-white shadow transition-all ${!gettingStartedDismissed ? 'left-5' : 'left-1'}`} />
+                  </button>
+                </div>
+              </div>
+
+              {/* About / build info */}
+              <div className={`pt-4 border-t ${borderClass} space-y-2`}>
+                {(() => {
+                  const su = getStorageUsage();
+                  const warn = su.totalBytes > 4 * 1024 * 1024;
+                  return (
+                    <button
+                      onClick={() => { setShowHelpModal(false); setShowStorageBreakdown(true); }}
+                      className={`flex items-center gap-1.5 text-xs ${warn ? 'text-orange-500' : textSecondary} hover:opacity-75 transition-opacity w-full`}
+                    >
+                      {warn && <AlertTriangle size={11} />}
+                      Local storage: {formatBytes(su.totalBytes)} / ~5 MB
+                    </button>
+                  );
+                })()}
+                {storagePersisted === false && !storageWarnDismissed && (
+                  <div className={`p-2.5 rounded-lg border ${darkMode ? 'bg-amber-900/20 border-amber-700' : 'bg-amber-50 border-amber-300'}`}>
+                    <p className={`text-xs ${darkMode ? 'text-amber-300' : 'text-amber-800'} mb-1.5`}>
+                      Your data may be cleared by the browser when storage is low.
+                    </p>
+                    {storagePersistDenied && (
+                      <p className={`text-xs ${darkMode ? 'text-amber-400/90' : 'text-amber-700'} mb-1.5`}>
+                        Your browser declined the request. Browsers usually only grant persistent
+                        storage once dayGLANCE is installed to your home screen. Open the browser
+                        menu and choose “Add to Home screen” / “Install app”, then reopen dayGLANCE
+                        from the home-screen icon.
+                      </p>
+                    )}
+                    <div className="flex items-center gap-2">
+                      <button
+                        onClick={() => navigator.storage?.persist?.().then(granted => {
+                          setStoragePersisted(granted);
+                          setStoragePersistDenied(!granted);
+                        })}
+                        className={`px-2.5 py-1 text-xs rounded font-medium ${darkMode ? 'bg-amber-700 hover:bg-amber-600 text-white' : 'bg-amber-600 hover:bg-amber-700 text-white'} transition-colors`}
+                      >
+                        {storagePersistDenied ? 'Try again' : 'Allow persistent storage'}
+                      </button>
+                      <button
+                        onClick={() => {
+                          setStorageWarnDismissed(true);
+                          try { localStorage.setItem('storageWarnDismissed', '1'); } catch { /* ignore */ }
+                        }}
+                        className={`px-2.5 py-1 text-xs rounded font-medium ${darkMode ? 'text-amber-300 hover:bg-amber-900/40' : 'text-amber-700 hover:bg-amber-100'} transition-colors`}
+                      >
+                        Dismiss
+                      </button>
+                    </div>
+                  </div>
+                )}
+                <div className={`flex items-center justify-between`}>
+                  <p className={`text-xs ${textSecondary}`}>
+                    {typeof __APP_VERSION__ !== 'undefined' ? `v${__APP_VERSION__}` : 'dayGLANCE'}
+                    {typeof __BUILD_TIMESTAMP__ !== 'undefined' ? ` · ${new Date(__BUILD_TIMESTAMP__).toLocaleString()}` : ''}
+                  </p>
+                  <button
+                    onClick={() => { setShowHelpModal(false); setShowShortcutHelp(true); }}
+                    className={`text-xs ${textSecondary} hover:opacity-75 transition-opacity`}
+                  >
+                    <kbd className={`px-1 py-0.5 rounded font-mono ${darkMode ? 'bg-gray-700' : 'bg-stone-100'} border ${borderClass}`}>?</kbd> shortcuts
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Keyboard Shortcut Cheat Sheet */}
+      {showShortcutHelp && <ShortcutHelpModal />}
+
+      {/* Sync passphrase prompt — shown on app load when an encrypted transport
+          (WebDAV encryption or GLANCEvault) is active but no cached key was found
+          in device storage (e.g. new device, or first launch after key isolation). */}
+      {/* Also shown when the WebDAV engine found the sync file encrypted by
+          another device while this one's switch is off (#2453): unlocking then
+          turns encryption on here, or the next upload would be plaintext over
+          the other device's envelope (sync/fileTierKeyPrompt.js). */}
+      {syncPassphrasePromptWanted({
+        cloudSyncConfig, vaultEnabled: isVaultEnabled(), dbIntentsEnabled: isDbIntentsEnabled(),
+        directAccessEncrypt: directAccessStatus.encrypt, directAccessKeyWanted, fileTierKeyWanted, syncKeyReady,
+      }) && (
+        <SyncPassphraseModal
+          darkMode={darkMode}
+          textPrimary={textPrimary}
+          textSecondary={textSecondary}
+          borderClass={borderClass}
+          remoteEncrypted={fileTierKeyWanted && !cloudSyncConfig?.encryptionEnabled}
+          onUnlocked={() => {
+            if (fileTierKeyWanted) {
+              setCloudSyncConfig(fileTierConfigAfterUnlock);
+              setFileTierKeyWanted(false);
+            }
+            setSyncKeyReady(true);
+          }}
+        />
+      )}
+
+      {/* Frame Context Menu */}
+      {frameContextMenu && (() => {
+        const fmX = Math.min(frameContextMenu.x, window.innerWidth - 168);
+        const fmY = Math.min(frameContextMenu.y, window.innerHeight - 3 * 36 - 16);
+        return (
+        <div className="fixed inset-0 z-[70]" onClick={() => setFrameContextMenu(null)} onContextMenu={(e) => { e.preventDefault(); setFrameContextMenu(null); }}>
+          <div
+            className={`absolute ${cardBg} rounded-lg shadow-xl border ${borderClass} py-1 min-w-[160px]`}
+            style={{ left: `${fmX}px`, top: `${fmY}px` }}
+          >
+            <button
+              className={`w-full text-left px-3 py-2 text-sm ${textPrimary} ${hoverBg} transition-colors flex items-center gap-2`}
+              onClick={() => openFrameAdjust(frameContextMenu.frameId, frameContextMenu.dateStr)}
+            >
+              <Clock size={14} />
+              Adjust time
+            </button>
+            <button
+              className={`w-full text-left px-3 py-2 text-sm ${textPrimary} ${hoverBg} transition-colors flex items-center gap-2`}
+              onClick={() => openFrameSchedule(frameContextMenu.frameId, frameContextMenu.dateStr)}
+            >
+              <ListChecks size={14} />
+              Manually schedule
+            </button>
+            <button
+              className={`w-full text-left px-3 py-2 text-sm text-red-500 ${hoverBg} transition-colors flex items-center gap-2`}
+              onClick={() => skipFrameForDay(frameContextMenu.frameId, frameContextMenu.dateStr)}
+            >
+              <X size={14} />
+              Skip this day
+            </button>
+          </div>
+        </div>
+        );
+      })()}
+
+      {/* Task Context Menu */}
+      {taskContextMenu && (() => {
+        const { x, y, taskId, isRecurring, isImported, isAllDay, dateStr: ctxDateStr, supportsInlineNotes } = taskContextMenu;
+        const ctxDate = new Date(ctxDateStr + 'T12:00:00');
+        const scheduledMatch = getTasksForDate(ctxDate).find(t => t.id === taskId);
+        const inboxMatch = !scheduledMatch && unscheduledTasks.find(t => t.id === taskId);
+        const ctxTask = scheduledMatch || inboxMatch;
+        const isInbox = !!inboxMatch;
+        const isCompleted = ctxTask?.completed || false;
+        const isTaskCalendar = ctxTask?.isTaskCalendar || false;
+        const isCalendarEvent = isImported && !isTaskCalendar;
+        const ctxHasNotes = ctxTask?.notes && ctxTask.notes.trim();
+        // Check if any menu items would be visible; if not, don't show the menu
+        const hasEdit = !isImported;
+        // Rename (#2263): inline where the card draws its own field, else the
+        // editor with the title selected (utils/taskMenuRename.js).
+        const hasRename = !isImported && !!ctxTask;
+        // A surface whose items keep their notes in the editor (the Bucket List) leaves Notes out.
+        const hasNotes = taskContextMenu.hideNotes ? false : isImported ? !!ctxHasNotes : true;
+        const isDaily = isRecurring && ctxTask?.recurrenceType === 'daily';
+        const hasMoveTomorrow = !isImported && !isInbox && !isDaily;
+        const hasMoveInbox = !isRecurring && !isImported && !isAllDay && !isInbox;
+        const hasComplete = !isImported || isTaskCalendar;
+        const hasDelete = !isImported;
+        const hasEnergy = !isImported;
+        if (!hasEdit && !hasNotes && !hasMoveTomorrow && !hasMoveInbox && !hasComplete && !hasDelete) return null;
+        // Clamp menu position to stay within viewport
+        const menuWidth = 180;
+        const menuItemHeight = 36;
+        const hasFollowUp = isCompleted && canFollowUp(ctxTask);
+        const hasCopyLink = !!ctxTask && canLinkTask(ctxTask);
+        const menuItems = [hasEdit, hasRename, hasNotes, hasEnergy, hasMoveTomorrow, hasMoveInbox, hasComplete, hasFollowUp, hasCopyLink, hasDelete].filter(Boolean).length;
+        const menuHeight = menuItems * menuItemHeight + 8;
+        const clampedX = Math.min(x, window.innerWidth - menuWidth - 8);
+        const clampedY = Math.min(y, window.innerHeight - menuHeight - 8);
+        return (
+          <div className="fixed inset-0 z-[70]" onClick={() => setTaskContextMenu(null)} onContextMenu={(e) => { e.preventDefault(); setTaskContextMenu(null); }}>
+            <div
+              className={`absolute ${cardBg} rounded-lg shadow-xl border ${borderClass} py-1 min-w-[180px]`}
+              style={{ left: `${clampedX}px`, top: `${clampedY}px` }}
+            >
+              {!isImported && (
+                <button
+                  className={`w-full text-left px-3 py-2 text-sm ${textPrimary} ${hoverBg} transition-colors flex items-center gap-2`}
+                  onClick={() => {
+                    // A surface with its own editor (the Project Planner) hands it over.
+                    if (taskContextMenu.onEdit) taskContextMenu.onEdit();
+                    else if (ctxTask) openMobileEditTask(ctxTask, isInbox);
+                    setTaskContextMenu(null);
+                  }}
+                >
+                  <Pencil size={14} />
+                  {t('common.edit')}
+                </button>
+              )}
+              {hasRename && (
+                <button
+                  data-ctx-rename
+                  className={`w-full text-left px-3 py-2 text-sm ${textPrimary} ${hoverBg} transition-colors flex items-center gap-2`}
+                  onClick={() => {
+                    renameFromMenu(taskContextMenu, {
+                      task: ctxTask, isInbox, startEditingTask,
+                      openEditor: openMobileEditTask,
+                      selectEditorTitle: () => selectTitleWhenReady(newTaskInputRef),
+                    });
+                    setTaskContextMenu(null);
+                  }}
+                >
+                  <TextCursorInput size={14} />
+                  {t('common.rename')}
+                </button>
+              )}
+              {/* Imported: only show Notes if the task actually has notes (no subtask support) */}
+              {/* Non-imported: always show Notes / subtasks */}
+              {!hasNotes ? null : isImported ? (
+                ctxHasNotes && (
+                  <button
+                    className={`w-full text-left px-3 py-2 text-sm ${textPrimary} ${hoverBg} transition-colors flex items-center gap-2`}
+                    onClick={() => {
+                      // A card with its own notes panel (SCHED, the planner) opens that.
+                      if (taskContextMenu.onNotes) taskContextMenu.onNotes();
+                      else setExpandedNotesTaskId(prev => prev === taskId ? null : taskId);
+                      setTaskContextMenu(null);
+                    }}
+                  >
+                    <FileText size={14} />
+                    {t('task.notes')}
+                  </button>
+                )
+              ) : (
+                <button
+                  className={`w-full text-left px-3 py-2 text-sm ${textPrimary} ${hoverBg} transition-colors flex items-center gap-2`}
+                  onClick={() => {
+                    if (taskContextMenu.onNotes) taskContextMenu.onNotes();
+                    else setExpandedNotesTaskId(prev => prev === taskId ? null : taskId);
+                    setTaskContextMenu(null);
+                  }}
+                >
+                  <FileText size={14} />
+                  {t('task.contextNotesSubtasks')}
+                </button>
+              )}
+              {/* Energy-axis override (summary strip): cycles auto → Restore →
+                  Effort → auto. The label always names the CURRENT state, with
+                  the auto-derived value shown so the user knows what "Auto"
+                  resolves to before deciding to override it. */}
+              {hasEnergy && (() => {
+                const override = ctxTask?.energy === 'restore' || ctxTask?.energy === 'effort' ? ctxTask.energy : null;
+                const derived = ctxTask ? deriveBlockEnergy(ctxTask) : 'effort';
+                const pretty = (e) => (e === 'restore' ? t('strip.restore') : t('strip.effort'));
+                const next = override === null ? 'restore' : override === 'restore' ? 'effort' : null;
+                return (
+                  <button
+                    className={`w-full text-left px-3 py-2 text-sm ${textPrimary} ${hoverBg} transition-colors flex items-center gap-2`}
+                    onClick={() => { setTaskEnergy(taskId, next, isInbox); setTaskContextMenu(null); }}
+                  >
+                    <Zap size={14} />
+                    {override ? t('strip.energyLabel', { value: pretty(override) }) : t('strip.energyAuto', { value: pretty(derived) })}
+                  </button>
+                );
+              })()}
+              {!isImported && aiFeatureOn(aiConfig, 'aiSubtasks') && (
+                <button
+                  className={`w-full text-left px-3 py-2 text-sm ${textPrimary} ${hoverBg} transition-colors flex items-center gap-2`}
+                  onClick={() => {
+                    setExpandedNotesTaskId(prev => prev === taskId ? prev : taskId);
+                    generateAISubtasks(taskId, ctxTask?.title, ctxTask?.notes, isInbox);
+                    setTaskContextMenu(null);
+                  }}
+                >
+                  <Sparkles size={14} />
+                  {t('task.contextGenerateSubtasks')}
+                </button>
+              )}
+              {!isImported && !isInbox && !isDaily && (
+                <button
+                  className={`w-full text-left px-3 py-2 text-sm ${textPrimary} ${hoverBg} transition-colors flex items-center gap-2`}
+                  onClick={() => {
+                    postponeTask(taskId);
+                    setTaskContextMenu(null);
+                  }}
+                >
+                  <SkipForward size={14} />
+                  {t('task.contextMoveTomorrow')}
+                </button>
+              )}
+              {!isRecurring && !isImported && !isAllDay && !isInbox && (
+                <button
+                  className={`w-full text-left px-3 py-2 text-sm ${textPrimary} ${hoverBg} transition-colors flex items-center gap-2`}
+                  onClick={() => {
+                    moveToInbox(taskId);
+                    setTaskContextMenu(null);
+                  }}
+                >
+                  <Inbox size={14} />
+                  {t('task.contextMoveInbox')}
+                </button>
+              )}
+              {(!isImported || isTaskCalendar) && (
+                <button
+                  className={`w-full text-left px-3 py-2 text-sm ${textPrimary} ${hoverBg} transition-colors flex items-center gap-2`}
+                  onClick={() => {
+                    toggleComplete(taskId, isInbox);
+                    setTaskContextMenu(null);
+                  }}
+                >
+                  {isCompleted ? <RotateCcw size={14} /> : <Check size={14} />}
+                  {isCompleted ? t('voice.actions.uncomplete') : t('focus.complete')}
+                </button>
+              )}
+              {hasFollowUp && (
+                <button
+                  data-follow-up-action
+                  className={`w-full text-left px-3 py-2 text-sm ${textPrimary} ${hoverBg} transition-colors flex items-center gap-2`}
+                  onClick={() => {
+                    openFollowUp(ctxTask);
+                    setTaskContextMenu(null);
+                  }}
+                >
+                  <SkipForward size={14} />
+                  {t('followUp.action')}
+                </button>
+              )}
+              {/* A link to this task (#2145), to paste into another task's
+                  notes, where it opens this one in the task peek. */}
+              {hasCopyLink && (
+                <button
+                  data-copy-task-link
+                  className={`w-full text-left px-3 py-2 text-sm ${textPrimary} ${hoverBg} transition-colors flex items-center gap-2`}
+                  onClick={async () => {
+                    setTaskContextMenu(null);
+                    try {
+                      await navigator.clipboard.writeText(taskLink(ctxTask));
+                      setUndoToast({ message: t('task.linkCopied') });
+                    } catch {
+                      setUndoToast({ message: t('task.linkCopyFailed'), kind: 'warning' });
+                    }
+                  }}
+                >
+                  <Link size={14} />
+                  {t('task.copyLink')}
+                </button>
+              )}
+              {!isImported && (
+                <button
+                  className={`w-full text-left px-3 py-2 text-sm text-red-500 ${hoverBg} transition-colors flex items-center gap-2`}
+                  onClick={() => {
+                    moveToRecycleBin(taskId, isInbox);
+                    setTaskContextMenu(null);
+                  }}
+                >
+                  <Trash2 size={14} />
+                  {t('common.delete')}
+                </button>
+              )}
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Timeline Context Menu (right-click on empty timeline area). With a
+          swept range (#2366, hooks/useTimelineSelection.js) it offers a task
+          and a frame for exactly that range; a frame only where the range
+          runs into no frame (a frame's own menu is its band's, unchanged).
+          Without one, a one-hour frame from the time clicked, as before. */}
+      {timelineContextMenu && (() => {
+        const { x, y, dateStr: ctxDateStr, timeMinutes, endMinutes: rangeEnd } = timelineContextMenu;
+        const isRange = typeof rangeEnd === 'number';
+        const endMinutes = isRange ? rangeEnd : Math.min(timeMinutes + 60, 1440);
+        const span = { start: formatTime(minutesToTime(timeMinutes)), end: formatTime(minutesToTime(endMinutes)) };
+        const offerFrame = !isRange || !rangeOverlapsFrame(
+          { start: timeMinutes, end: endMinutes },
+          getFrameInstancesForDate(new Date(ctxDateStr + 'T12:00:00')),
+          timeToMinutes,
+        );
+        const itemCount = (isRange ? 1 : 0) + (offerFrame ? 1 : 0);
+        const tlX = Math.min(x, window.innerWidth - 228);
+        const tlY = Math.min(y, window.innerHeight - 8 - itemCount * 36);
+        const itemClass = `w-full text-left px-3 py-2 text-sm ${textPrimary} ${hoverBg} transition-colors flex items-center gap-2`;
+        return (
+          <div className="fixed inset-0 z-[70]" onClick={() => setTimelineContextMenu(null)} onContextMenu={(e) => { e.preventDefault(); setTimelineContextMenu(null); }}>
+            <div
+              className={`absolute ${cardBg} rounded-lg shadow-xl border ${borderClass} py-1 min-w-[220px]`}
+              style={{ left: `${tlX}px`, top: `${tlY}px` }}
+            >
+              {isRange && (
+                <button
+                  data-timeline-menu-add-task
+                  className={itemClass}
+                  onClick={() => {
+                    setNewTask({ title: '', startTime: minutesToTime(timeMinutes), duration: endMinutes - timeMinutes, date: ctxDateStr, isAllDay: false });
+                    setShowAddTask(true);
+                    clearTimelineSelection();
+                    setTimelineContextMenu(null);
+                  }}
+                >
+                  <Plus size={14} />
+                  {t('timeline.addTask', span)}
+                </button>
+              )}
+              {offerFrame && (
+                <button
+                  data-timeline-menu-add-frame
+                  className={itemClass}
+                  onClick={() => {
+                    setQuickAddFrameModal({
+                      dateStr: ctxDateStr,
+                      startMinutes: timeMinutes,
+                      endMinutes,
+                    });
+                    clearTimelineSelection();
+                    setTimelineContextMenu(null);
+                  }}
+                >
+                  <Plus size={14} />
+                  {t('timeline.addFrame', span)}
+                </button>
+              )}
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Quick Add Frame Modal (from timeline right-click) */}
+      {quickAddFrameModal && (() => {
+        const { dateStr: qDateStr, startMinutes: qStart, endMinutes: qEnd } = quickAddFrameModal;
+        const qDate = new Date(qDateStr + 'T12:00:00');
+        const dateDisplay = formatLocalizedDate(qDate, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
+        // Pick first color not already used on that date
+        const usedColors = getFrameInstancesForDate(qDate).map(f => f.color);
+        const defaultColor = FRAME_COLORS.find(c => !usedColors.includes(c.class))?.class || FRAME_COLORS[0].class;
+        return (
+          <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-[70]" onClick={() => setQuickAddFrameModal(null)}>
+            <div className={`${cardBg} rounded-lg shadow-xl p-5 border ${borderClass} w-80`} onClick={(e) => e.stopPropagation()}>
+              <QuickAddFrameForm
+                dateStr={qDateStr}
+                dateDisplay={dateDisplay}
+                defaultStart={minutesToTime(qStart)}
+                defaultEnd={minutesToTime(qEnd)}
+                defaultColor={defaultColor}
+                existingFrames={gtdFrames}
+                getFrameInstancesForDate={getFrameInstancesForDate}
+                onSave={(frame) => {
+                  saveFrame(frame);
+                  setQuickAddFrameModal(null);
+                }}
+                onCancel={() => setQuickAddFrameModal(null)}
+                darkMode={darkMode}
+                textPrimary={textPrimary}
+                textSecondary={textSecondary}
+                borderClass={borderClass}
+                hoverBg={hoverBg}
+                formatTime={formatTime}
+                isTablet={isTablet}
+                use24HourClock={use24HourClock}
+              />
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Frame Adjust Time Modal */}
+      {frameAdjustModal && <FrameAdjustModal />}
+
+      {/* Frame Manually Schedule Modal */}
+      {frameScheduleModal && <FrameScheduleModal />}
+
+      {/* HyperGLANCE bar context menu */}
+      {hgContextMenu && (() => {
+        const { x, y, projectId, date, isCompleted } = hgContextMenu;
+        const proj = projects.find(p => p.id === projectId);
+        if (!proj) return null;
+        const itemCount = isCompleted ? 2 : 4;
+        const cmX = Math.min(x, window.innerWidth - 176);
+        const cmY = Math.min(y, window.innerHeight - itemCount * 36 - 16);
+        return (
+          <div className="fixed inset-0 z-[70]" onClick={() => setHgContextMenu(null)} onContextMenu={(e) => { e.preventDefault(); setHgContextMenu(null); }}>
+            <div
+              className={`absolute ${cardBg} rounded-lg shadow-xl border ${borderClass} py-1 min-w-[168px]`}
+              style={{ left: `${cmX}px`, top: `${cmY}px` }}
+            >
+              {!isCompleted && (
+                <button
+                  className={`w-full text-left px-3 py-2 text-sm ${textPrimary} ${hoverBg} transition-colors flex items-center gap-2`}
+                  onClick={() => { enterHyperGlanceMode(projectId, date); setHgContextMenu(null); }}
+                >
+                  <Zap size={14} />
+                  hyperGLANCE
+                </button>
+              )}
+              <button
+                className={`w-full text-left px-3 py-2 text-sm ${textPrimary} ${hoverBg} transition-colors flex items-center gap-2`}
+                onClick={() => { setPendingEditProjectId(projectId); setHgContextMenu(null); }}
+              >
+                <Pencil size={14} />
+                Edit
+              </button>
+              <button
+                className={`w-full text-left px-3 py-2 text-sm ${textPrimary} ${hoverBg} transition-colors flex items-center gap-2`}
+                onClick={() => openHGAdjust(projectId, date)}
+              >
+                <Clock size={14} />
+                Adjust time
+              </button>
+              {!isCompleted && (
+                <button
+                  className={`w-full text-left px-3 py-2 text-sm text-red-500 ${hoverBg} transition-colors flex items-center gap-2`}
+                  onClick={() => cancelHGSession(projectId, date)}
+                >
+                  <X size={14} />
+                  Cancel session
+                </button>
+              )}
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* HyperGLANCE Adjust Session Time Modal */}
+      {hgAdjustModal && <HGAdjustModal />}
+
+      {/* HyperGLANCE Edit Project (triggered from bar context menu) */}
+      {pendingEditProjectId && (() => {
+        const proj = projects.find(p => p.id === pendingEditProjectId);
+        if (!proj) return null;
+        return (
+          <FormOverlay onClose={() => setPendingEditProjectId(null)} mobile={isMobile} cardBg={cardBg}>
+            <ProjectForm
+              initial={proj}
+              goals={goals}
+              onSave={saveEditProjectFromBar}
+              onCancel={() => setPendingEditProjectId(null)}
+              mobile={isMobile}
+            />
+          </FormOverlay>
+        );
+      })()}
+
+      {/* Weekly Review Modal */}
+      <WeeklyReviewModal />
+
+      {/* Mobile Routine Time Picker (outside routines dashboard modal) */}
+      {isMobile && routineTimePickerChipId !== null && !showRoutinesDashboard && (
+        <ClockTimePicker
+          value={dashboardSelectedChips.find(c => c.id === routineTimePickerChipId)?.startTime || '09:00'}
+          onChange={(time) => {
+            setDashboardSelectedChips(prev => prev.map(c => c.id === routineTimePickerChipId ? { ...c, startTime: time } : c));
+            setRoutineTimePickerChipId(null);
+          }}
+          onClose={() => setRoutineTimePickerChipId(null)}
+          darkMode={darkMode} isTablet={isTablet} use24HourClock={use24HourClock}
+        />
+      )}
+
+      {/* Welcome Modal for New Users */}
+      {showWelcome && isMobile && <MobileWelcomeModal />}
+      {showWelcome && !isMobile && <DesktopWelcomeModal />}
+
+
+      {/* Voice Input Modal (Phase 1) */}
+      <VoiceInputModal />
+      {/* GTD Frames Modal (Desktop/Tablet) */}
+      {showFramesModal && !isMobile && <FramesModal />}
+
+      {/* Reviewer-mode banner — whenever the app is unlocked via the reviewer
+          bypass code, offer a one-tap way back to the paywall so App Review can
+          always locate the in-app purchases (Guideline 2.1(b)). Reviewer unlock
+          only, never genuine purchasers. */}
+      {isReviewerUnlocked && (
+        <ReviewerBanner darkMode={darkMode} onExit={exitReviewerMode} />
+      )}
+
+      {/* Storage that is not keeping the user's data: saved data that could not
+          be read at load (#2138; the save pass leaves those keys alone until
+          repaired or discarded) or writes rejected because storage is full
+          (#2139). Persistent until resolved. The tray never saves. */}
+      {!isTrayMode && (
+        <StorageBanner
+          darkMode={darkMode}
+          onDownload={exportJsonFile}
+          onOpenStorage={() => setShowStorageBreakdown(true)}
+        />
+      )}
+
+      {/* Subscription wall — shown on Android, iOS, and macOS when subscription is inactive.
+          In dev builds, ?wall in the URL forces it visible for local testing. */}
+      {(import.meta.env.DEV && new URLSearchParams(location.search).has('wall') || (isAndroidApp || isIOSApp || isElectronApp)) && (subLoading || !isPro) && !isReviewerUnlocked && (
+        <SubscriptionWall
+          isIOSApp={isIOSApp || isElectronApp}
+          isLoading={subLoading}
+          prices={subPrices}
+          trialEligible={trialEligible}
+          trialDays={trialDays}
+          onSubscribeYearly={() => subscribe(isAndroidApp ? 'dayglance_pro_annual' : 'com.dayglance.pro.yearly')}
+          onSubscribeLifetime={() => subscribe(isAndroidApp ? 'dayglance_pro_lifetime' : 'com.dayglance.pro.lifetime')}
+          onRestore={restore}
+          billingEvent={billingEvent}
+          clearBillingEvent={clearBillingEvent}
+          billingErrorMessage={billingErrorMessage}
+          onReviewerUnlock={setReviewerUnlocked}
+        />
+      )}
+    </div>
+    </FeaturesContext.Provider>
+    </SyncContext.Provider>
+    </DayPlannerContext.Provider>
+  );
+};
+
+export default DayPlanner;

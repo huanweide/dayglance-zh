@@ -1,0 +1,226 @@
+package com.dayglance.app.widget
+
+import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProvider
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.view.View
+import android.widget.RemoteViews
+import androidx.work.WorkManager
+import com.dayglance.app.R
+import com.dayglance.app.data.SharedDataStore
+import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/**
+ * Home screen widget AppWidgetProvider.
+ *
+ * The widget shows the full DayGlance agenda in a scrollable [android.widget.ListView]
+ * backed by [DayGlanceWidgetListService] / [DayGlanceWidgetListFactory].
+ *
+ * Data sources:
+ *  - Rich task/habit/routine/frame data — pushed by the JS app via
+ *    [com.dayglance.app.bridge.NativeBridge.updateWidgetSnapshot] whenever state
+ *    changes (task edit, habit log, etc.).
+ *  - Steps + calendar events — refreshed in the background every 15 minutes by
+ *    [WidgetUpdateWorker] even when the app is closed.
+ *
+ * Tapping anywhere on the widget opens the DayGlance app.
+ * Supports system light/dark mode automatically via @color/widget_* resources
+ * with night-mode variants.
+ */
+class DayGlanceWidget : AppWidgetProvider() {
+
+    override fun onUpdate(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetIds: IntArray,
+    ) {
+        for (id in appWidgetIds) {
+            try {
+                updateWidget(context, appWidgetManager, id)
+            } catch (_: Throwable) {
+                try {
+                    appWidgetManager.updateAppWidget(
+                        id,
+                        RemoteViews(context.packageName, R.layout.widget_layout)
+                    )
+                } catch (_: Throwable) { /* nothing more we can do */ }
+            }
+        }
+    }
+
+    override fun onEnabled(context: Context) {
+        super.onEnabled(context)
+        try { WidgetUpdateWorker.schedule(context) } catch (_: Throwable) { }
+        try { WidgetUpdateWorker.scheduleImmediate(context) } catch (_: Throwable) { }
+    }
+
+    // The periodic worker is shared by every widget (and backstops the Up
+    // Next notification and reminder alarms), so the last Today widget going
+    // away cancels it only when no other dayGLANCE widget is still placed.
+    override fun onDisabled(context: Context) {
+        super.onDisabled(context)
+        try {
+            if (!anyWidgetPlaced(context)) {
+                WorkManager.getInstance(context).cancelUniqueWork(WidgetUpdateWorker.WORK_NAME)
+            }
+        } catch (_: Throwable) { }
+    }
+
+    // ── Widget rendering ──────────────────────────────────────────────────────
+
+    private fun updateWidget(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetId: Int,
+    ) {
+        val views = RemoteViews(context.packageName, R.layout.widget_layout)
+
+        // ── Header: date label + last-updated, or the stale banner ────────
+        try {
+            val dataStore = SharedDataStore(context)
+            val snapshot = dataStore.widgetSnapshot?.let { runCatching { JSONObject(it) }.getOrNull() }
+            val resolved = resolveWidgetDay(snapshot, dataStore)
+            val freshness = resolved.freshness
+            val use24Hour = widgetUses24HourClock(context, snapshot)
+            // The rendered day's own label: the projected day's when today is
+            // one of the payload's days, yesterday's on a stale snapshot, which
+            // is the truth. Only a missing snapshot says "today".
+            val dateLabel = resolved.fields?.optString("dateLabel")?.takeIf { it.isNotBlank() }
+                ?: formatTodayLabel(context)
+            views.setTextViewText(R.id.tv_date, dateLabel)
+
+            if (resolved.isProjected) {
+                // Soft tier: the day's shape is right, its state is unknown.
+                // The "updated" time would describe a different day's content.
+                views.setTextViewText(R.id.tv_updated, "")
+                views.setTextViewText(R.id.tv_stale, formatPlannedLabel(context, freshness, use24Hour))
+                views.setThemedTextColor(context, R.id.tv_stale, R.color.widget_text_secondary)
+                views.setViewVisibility(R.id.tv_stale, View.VISIBLE)
+            } else if (freshness.isStale) {
+                // A bare "8:42 PM" next to yesterday's content reads as tonight.
+                // The banner carries the full absolute timestamp instead, and
+                // the list dims so the state registers before any text is read.
+                views.setTextViewText(R.id.tv_updated, "")
+                views.setTextViewText(R.id.tv_stale, formatStaleLabel(context, freshness, use24Hour))
+                views.setViewVisibility(R.id.tv_stale, View.VISIBLE)
+                views.setFloat(R.id.lv_agenda, "setAlpha", STALE_CONTENT_ALPHA)
+            } else {
+                val updatedAt = dataStore.widgetSnapshotUpdatedAt
+                if (updatedAt > 0) {
+                    val pattern = if (use24Hour) "H:mm" else "h:mm a"
+                    val time = SimpleDateFormat(pattern, Locale.getDefault()).format(Date(updatedAt))
+                    views.setTextViewText(R.id.tv_updated, time)
+                } else {
+                    views.setTextViewText(R.id.tv_updated, "")
+                }
+            }
+        } catch (_: Throwable) {
+            views.setTextViewText(R.id.tv_date, formatTodayLabel(context))
+            views.setTextViewText(R.id.tv_updated, "")
+        }
+
+        // ── Scrollable agenda list ─────────────────────────────────────────
+        try {
+            val serviceIntent = Intent(context, DayGlanceWidgetListService::class.java)
+            @Suppress("DEPRECATION")
+            views.setRemoteAdapter(R.id.lv_agenda, serviceIntent)
+            views.setEmptyView(R.id.lv_agenda, android.R.id.empty)
+
+            // Pending intent template — list items fire fill-in intents against
+            // this. No data here: each row's fill-in supplies its own link (a
+            // fill-in's data applies only where the template has none).
+            views.setPendingIntentTemplate(R.id.lv_agenda, WidgetLinks.rowTemplate(context, 1))
+        } catch (_: Throwable) { /* ListView stays empty — header still renders */ }
+
+        // ── Tap-to-open ───────────────────────────────────────────────────
+        try {
+            // Today's calendar, wherever the app was (WidgetLinks).
+            views.setOnClickPendingIntent(R.id.widget_root, WidgetLinks.pendingIntent(context, 0, WidgetLinks.TODAY))
+        } catch (_: Throwable) { }
+
+        // ── Refresh button ────────────────────────────────────────────────
+        try {
+            val refreshIntent = Intent(ACTION_REFRESH).apply {
+                component = ComponentName(context, DayGlanceWidget::class.java)
+            }
+            val refreshPi = android.app.PendingIntent.getBroadcast(
+                context, 0, refreshIntent,
+                android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE,
+            )
+            views.setOnClickPendingIntent(R.id.btn_refresh, refreshPi)
+        } catch (_: Throwable) { }
+
+        appWidgetManager.updateAppWidget(appWidgetId, views)
+
+        // Notify the list service that data may have changed so it calls onDataSetChanged
+        try {
+            @Suppress("DEPRECATION")
+            appWidgetManager.notifyAppWidgetViewDataChanged(appWidgetId, R.id.lv_agenda)
+        } catch (_: Throwable) { }
+    }
+
+    // ── Helpers ───────────────────────────────────────────────────────────────
+
+    private fun formatTodayLabel(context: Context): String = try {
+        formatWidgetDate(context)
+    } catch (_: Throwable) { context.getString(R.string.widget_today) }
+
+    // ── Manual refresh broadcast ──────────────────────────────────────────────
+
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == ACTION_REFRESH) {
+            try { WidgetUpdateWorker.scheduleImmediate(context) } catch (_: Throwable) { }
+            requestUpdate(context)
+        } else {
+            super.onReceive(context, intent)
+        }
+    }
+
+    // ── Companion: trigger widget refresh from outside ────────────────────────
+
+    companion object {
+        const val ACTION_REFRESH = "com.dayglance.app.widget.ACTION_REFRESH"
+        /**
+         * Sends a broadcast that causes all DayGlance widget instances to re-bind
+         * their data from SharedDataStore. Call this after writing a new snapshot.
+         */
+        fun requestUpdate(context: Context) {
+            try {
+                val manager = AppWidgetManager.getInstance(context)
+                val ids = manager.getAppWidgetIds(
+                    ComponentName(context, DayGlanceWidget::class.java)
+                )
+                if (ids.isEmpty()) return
+                val intent = Intent(AppWidgetManager.ACTION_APPWIDGET_UPDATE).apply {
+                    component = ComponentName(context, DayGlanceWidget::class.java)
+                    putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, ids)
+                }
+                context.sendBroadcast(intent)
+            } catch (_: Throwable) { }
+        }
+    }
+}
+
+/** Whether any dayGLANCE widget is still on a home screen. The shared
+ *  periodic worker is cancelled only when none is. */
+internal fun anyWidgetPlaced(context: Context): Boolean {
+    val manager = AppWidgetManager.getInstance(context)
+    return listOf(
+        DayGlanceWidget::class.java, UpNextWidget::class.java, GoalWidget::class.java,
+        ProjectWidget::class.java, MonthGridWidget::class.java, MonthAgendaWidget::class.java,
+    ).any { manager.getAppWidgetIds(ComponentName(context, it)).isNotEmpty() }
+}
+
+/** Whether [appWidgetId] is one of this app's widgets of [provider]. The
+ *  configure activities are exported (the launcher starts them), so they
+ *  check the id before storing a choice for it. */
+internal fun widgetBelongsTo(context: Context, appWidgetId: Int, provider: Class<*>): Boolean =
+    runCatching {
+        AppWidgetManager.getInstance(context).getAppWidgetInfo(appWidgetId)?.provider ==
+            ComponentName(context, provider)
+    }.getOrDefault(false)

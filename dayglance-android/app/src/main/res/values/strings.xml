@@ -1,0 +1,225 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">dayGLANCE</string>
+    <string name="launcher_permission_label">Read dayGLANCE data for GLANCElauncher</string>
+    <string name="launcher_refresh_notification">Refreshing for GLANCElauncher</string>
+    <string name="launcher_permission_description">Lets GLANCElauncher read the day\'s tasks, goals, projects, routines and frames, and send it tasks to create or complete.</string>
+    <string name="widget_description">Today\'s agenda at a glance</string>
+    <string name="widget_upnext_description">Detailed view of your next scheduled task</string>
+    <string name="widget_goal_description">Progress card for a pinned goal and its projects</string>
+    <string name="widget_project_description">Progress card for a pinned project and its tasks</string>
+    <string name="widget_month_description">Six weeks of your schedule at a glance</string>
+    <string name="shortcut_voice_short">Voice</string>
+    <string name="shortcut_voice_long">Add tasks by voice</string>
+    <string name="shortcut_add_task_short">Scheduled</string>
+    <string name="shortcut_add_task_long">Add a scheduled task</string>
+    <string name="shortcut_add_inbox_task_short">Inbox Task</string>
+    <string name="shortcut_add_inbox_task_long">Add a task to inbox</string>
+    <!-- Quick Settings tile labels (mirror the launcher shortcuts) -->
+    <string name="tile_voice_label">Voice Task</string>
+    <string name="tile_add_inbox_label">Inbox Task</string>
+    <string name="tile_add_scheduled_label">Scheduled Task</string>
+
+    <!-- Agenda widget sections and badges (render-time labels; Kotlin logic
+         keys on the English constants) -->
+    <string name="section_goals">GOALS</string>
+    <string name="section_projects">PROJECTS</string>
+    <string name="section_overdue">OVERDUE</string>
+    <string name="section_all_day">ALL DAY</string>
+    <string name="section_scheduled">SCHEDULED</string>
+    <string name="section_routines">ROUTINES</string>
+    <string name="badge_overdue">OVERDUE</string>
+    <string name="badge_due_today">DUE TODAY</string>
+    <string name="badge_in_progress">IN PROGRESS</string>
+    <string name="widget_all_caught_up">All caught up ✓</string>
+    <string name="widget_free">%1$s free</string>
+    <string name="widget_glanceahead_header">GLANCEahead — %1$s</string>
+    <string name="widget_day_starts_at">Day starts at %1$s</string>
+    <plurals name="widget_count_tasks">
+        <item quantity="one">%d task</item>
+        <item quantity="other">%d tasks</item>
+    </plurals>
+    <plurals name="widget_count_events">
+        <item quantity="one">%d event</item>
+        <item quantity="other">%d events</item>
+    </plurals>
+    <plurals name="widget_count_deadlines">
+        <item quantity="one">%d deadline</item>
+        <item quantity="other">%d deadlines</item>
+    </plurals>
+    <string name="widget_committed">%1$s committed</string>
+    <string name="widget_goal_stats">%1$d%% · %2$d/%3$d tasks</string>
+    <string name="widget_duration_hours">%1$dh</string>
+    <string name="widget_duration_hours_minutes">%1$dh %2$dm</string>
+    <string name="widget_duration_minutes">%1$dm</string>
+    <string name="widget_due_overdue">%1$dd overdue</string>
+    <string name="widget_due_today">Due today</string>
+    <string name="widget_due_left">%1$dd left</string>
+    <string name="widget_untitled">Untitled</string>
+    <string name="widget_done_check">✓ Done</string>
+    <string name="widget_on_hold">On hold</string>
+    <plurals name="widget_more_projects">
+        <item quantity="one">+%d more project</item>
+        <item quantity="other">+%d more projects</item>
+    </plurals>
+    <plurals name="widget_more_tasks">
+        <item quantity="one">+%d more task</item>
+        <item quantity="other">+%d more tasks</item>
+    </plurals>
+    <string name="widget_reconfigure">Long-press widget to reconfigure</string>
+    <string name="widget_goal_gone">It may have been deleted or completed</string>
+    <string name="widget_project_gone">Project may have been deleted or archived</string>
+    <string name="config_select_goal">Select a Goal</string>
+    <string name="config_select_project">Select a Project</string>
+    <string name="config_choose_goal">Choose which goal to display on your widget.</string>
+    <string name="config_choose_project">Choose which project to display on your widget.</string>
+    <string name="config_task_progress">%1$d/%2$d tasks</string>
+    <plurals name="config_project_count">
+        <item quantity="one">%d project</item>
+        <item quantity="other">%d projects</item>
+    </plurals>
+    <string name="config_standalone">Standalone</string>
+    <string name="config_no_goals">No active goals found.
+
+Open dayGLANCE to sync your data, then try adding the widget again.</string>
+    <string name="config_no_projects">No active projects found.
+
+Open dayGLANCE to sync your data, then try adding the widget again.</string>
+    <string name="upnext_in_h">in %1$dh</string>
+    <string name="upnext_in_h_m">in %1$dh %2$dm</string>
+    <string name="upnext_in_m">in %1$dm</string>
+    <string name="upnext_in_progress">in progress</string>
+    <string name="widget_today">Today</string>
+    <!-- Notification actions and the Up Next persistent notification -->
+    <string name="notif_snooze">Snooze 15m</string>
+    <string name="notif_complete">Mark Complete</string>
+    <string name="notif_up_next">Up Next</string>
+    <string name="notif_starts_in_h">Starts in %1$dh</string>
+    <string name="notif_starts_in_h_m">Starts in %1$dh %2$dm</string>
+    <string name="notif_starts_in_m">Starts in %1$dm</string>
+    <string name="notif_starting_now">Starting now</string>
+    <string name="notif_in_progress_ends">In progress · ends at %1$s</string>
+    <string name="focus_phase_short_break">Short Break</string>
+    <string name="focus_phase_long_break">Long Break</string>
+    <string name="focus_phase_work">Work</string>
+    <string name="focus_status_paused">Paused</string>
+    <string name="focus_status_in_progress">In Progress</string>
+    <string name="focus_status_format">%1$s · %2$s · %3$d/4</string>
+    <string name="focus_action_resume">Resume</string>
+    <string name="focus_action_pause">Pause</string>
+    <string name="focus_action_stop">Stop</string>
+    <string name="share_backup">Save backup</string>
+    <!-- Notification channels (visible in system settings) -->
+    <string name="channel_reminders">Reminders</string>
+    <string name="channel_reminders_desc">Task and event reminders</string>
+    <string name="channel_focus">Focus Mode</string>
+    <string name="channel_focus_desc">Pomodoro and focus block alerts</string>
+    <string name="channel_events">Events</string>
+    <string name="channel_events_desc">Upcoming calendar event notifications</string>
+    <string name="channel_up_next">Up Next</string>
+    <string name="channel_up_next_desc">Persistent notification showing your next scheduled task</string>
+    <!-- Widget layout statics -->
+    <string name="pill_goal">GOAL</string>
+    <string name="pill_project">PROJECT</string>
+    <string name="pill_up_next">UP NEXT</string>
+    <string name="badge_done">DONE</string>
+    <string name="widget_no_goal">No goal selected</string>
+    <string name="widget_no_project">No project selected</string>
+    <string name="upnext_empty_title">Nothing up next</string>
+    <string name="upnext_empty_sub">You\'re all done for today</string>
+    <string name="glanceahead_empty">Tomorrow is wide open</string>
+    <string name="channel_obsidian_sync">Obsidian sync</string>
+    <string name="channel_obsidian_sync_desc">Reminders to open Obsidian so vault changes sync to your other devices</string>
+    <string name="notif_obsidian_sync_title">Changes written to your vault</string>
+    <string name="notif_obsidian_sync_body">Tap to open Obsidian so they sync to your other devices</string>
+
+    <!-- Native settings, permission rationale, and system dialogs -->
+    <string name="action_save">Save</string>
+    <string name="action_refresh">Refresh</string>
+    <string name="settings_title">Settings</string>
+    <string name="settings_saved">Settings saved</string>
+    <string name="settings_obsidian_vault">Obsidian Vault</string>
+    <string name="settings_vault_desc">Select the root folder of your Obsidian vault to enable daily note sync.</string>
+    <string name="settings_not_configured">Not configured</string>
+    <string name="settings_select_vault">Select Vault Folder</string>
+    <string name="settings_daily_note_location">Daily Note Location</string>
+    <string name="settings_daily_note_location_desc">Folder inside your vault where daily notes are stored. Leave blank to use the vault root.</string>
+    <string name="settings_daily_note_folder_hint">Daily note folder (e.g. Daily Notes)</string>
+    <string name="settings_filename_pattern_desc">Date pattern for the note filename (without .md). Uses Java DateTimeFormatter syntax.</string>
+    <string name="settings_filename_pattern_hint">Filename pattern (e.g. yyyy-MM-dd)</string>
+    <string name="settings_new_notes_folder">New Notes Folder</string>
+    <string name="settings_new_notes_folder_desc">Folder where notes created in dayGLANCE are saved. Existing notes are always updated in-place regardless of this setting.</string>
+    <string name="settings_new_notes_folder_hint">New notes folder (e.g. dayGLANCE)</string>
+    <string name="health_permissions_title">Health Connect Permissions</string>
+    <string name="health_intro">dayGLANCE uses Health Connect to display your daily progress as habit rings on the main day view.</string>
+    <string name="health_steps">Steps</string>
+    <string name="health_steps_desc">Reads your daily step count to fill the steps habit ring, showing progress toward a daily step goal you set yourself.</string>
+    <string name="health_sleep">Sleep</string>
+    <string name="health_sleep_desc">Reads your most recent sleep session duration to fill the sleep habit ring, showing progress toward a daily sleep duration goal you set yourself.</string>
+    <string name="health_data_handling">How your data is handled</string>
+    <string name="health_local_only">• Health data is read on-device and rendered locally in the app.</string>
+    <string name="health_no_analytics">• It is never used for analytics, shared with third parties, or written back to Health Connect.</string>
+    <string name="health_no_servers">• dayGLANCE has no developer-operated servers, no account system, and no telemetry.</string>
+    <string name="health_cloud_sync">• If you have enabled optional Cloud Sync, habit data is included in the sync payload using zero-knowledge AES-256-GCM encryption. The destination server (which you control) sees only encrypted ciphertext.</string>
+    <string name="health_optional">Granting Health Connect permissions is entirely optional. dayGLANCE functions normally without them. You can revoke these permissions at any time through the Health Connect app or your device\'s system settings.</string>
+    <string name="health_privacy_policy">Read the full privacy policy →</string>
+    <string name="reminder_precise_title">Enable precise reminders</string>
+    <string name="reminder_precise_message">DayGlance needs permission to schedule exact alarms so your task reminders arrive on time, even when the app is closed.\n\nTap \"Grant access\", then enable \"DayGlance\" on the next screen.</string>
+    <string name="grant_access">Grant access</string>
+    <string name="not_now">Not now</string>
+    <!-- Stale widget state: the stored snapshot describes another day (WidgetFreshness.kt) -->
+    <string name="widget_outdated">Outdated</string>
+    <string name="widget_as_of">as of %1$s</string>
+    <plurals name="widget_days_old">
+        <item quantity="one">%1$d day old</item>
+        <item quantity="other">%1$d days old</item>
+    </plurals>
+    <string name="widget_open_to_refresh">Open dayGLANCE to refresh</string>
+    <string name="widget_open_to_set_up">Open dayGLANCE to set up</string>
+    <string name="a11y_item_done">%1$s, done</string>
+    <string name="a11y_item_not_done">%1$s, not done</string>
+    <string name="a11y_habit_progress">%1$s, %2$d%% complete</string>
+    <string name="widget_planned_as_of">Planned as of %1$s</string>
+    <string name="widget_planned_in_advance">Planned in advance</string>
+    <!-- Month grid widget (MonthGridWidget.kt): a cell's content description -->
+    <plurals name="widget_month_scheduled">
+        <item quantity="one">%1$d scheduled</item>
+        <item quantity="other">%1$d scheduled</item>
+    </plurals>
+    <string name="widget_month_all_day_or_due">All-day or due</string>
+    <!-- Month + agenda widget (MonthAgendaWidget.kt) -->
+    <string name="widget_month_agenda_description">Six weeks at a glance, with any day\'s agenda</string>
+    <string name="badge_due">DUE</string>
+    <string name="widget_nothing_scheduled">Nothing scheduled</string>
+    <plurals name="widget_more_items">
+        <item quantity="one">+%d more</item>
+        <item quantity="other">+%d more</item>
+    </plurals>
+    <string name="widget_previous_day">Previous day</string>
+    <string name="widget_next_day">Next day</string>
+
+    <!-- Day Dial widget (widget/dial/). The hub's phrases match the iOS widget's catalog. -->
+    <string name="widget_day_dial_label">Day Dial</string>
+    <string name="widget_day_dial_description">Your day as a dial</string>
+    <string name="day_dial_until">until %1$s</string>
+    <string name="day_dial_left">%1$s left</string>
+    <string name="day_dial_open">%1$s open</string>
+    <string name="day_dial_until_sleep_at">until sleep at %1$s</string>
+    <string name="day_dial_until_at">until %1$s at %2$s</string>
+    <string name="day_dial_nothing_else_today">Nothing else today</string>
+    <string name="day_dial_then_open">then %1$s open</string>
+    <string name="day_dial_then_until_sleep">then %1$s until sleep</string>
+    <string name="day_dial_frame_available">%1$s available</string>
+    <string name="day_dial_frames">Frames</string>
+    <string name="day_dial_sleep">Sleep</string>
+    <string name="day_dial_zone_changed">Time zone changed</string>
+    <string name="day_dial_open_to_refresh">Open dayGLANCE to refresh</string>
+    <string name="day_dial_open_to_set_up">Open dayGLANCE to set up</string>
+    <string name="day_dial_all_day">All Day</string>
+    <string name="day_dial_effort">Effort</string>
+    <string name="day_dial_restore">Restore</string>
+    <string name="day_dial_legend_sleep">Sleep</string>
+    <string name="day_dial_unblocked">Unblocked</string>
+    <string name="day_dial_routines">Routines</string>
+    <string name="day_dial_more" translatable="false">+%1$d</string>
+</resources>

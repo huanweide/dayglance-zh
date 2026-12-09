@@ -1,0 +1,159 @@
+name: Android
+
+# Compiles the Android shell and runs its JVM unit tests on every PR that can
+# affect it. Kotlin changes used to reach a real compiler only on a developer's
+# machine; this is where a typo or a broken manifest is caught instead.
+#
+# Debug builds only: no keystore, no web assets (the release-only asset guard in
+# app/build.gradle.kts does not run). Both distribution flavors are unit-tested,
+# since `play` and `github` compile different BuildConfig values. The release
+# build's code shrinking is run too, without producing an app.
+#
+# The unit tests also read dayglance-ios/TestFixtures (the shared widget snapshot
+# fixture), so a change there runs this too.
+#
+# Run by hand (Actions → Android → Run workflow, on any branch), it also builds
+# an installable TEST APK for someone outside the team to try a fix on their own
+# device (#2272): the web assets plus the `github` flavor's debug build, attached
+# to the run as an artifact. See the test-apk job.
+on:
+  pull_request:
+    paths:
+      - 'dayglance-android/**'
+      - 'dayglance-ios/TestFixtures/**'
+      - '.github/workflows/android.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'dayglance-android/**'
+      - 'dayglance-ios/TestFixtures/**'
+      - '.github/workflows/android.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: android-${{ github.head_ref || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: dayglance-android
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up JDK
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+
+      # Accepts the SDK licences, so the Android Gradle plugin can fetch the
+      # platform and build tools compileSdk names.
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          # The default list asks for the legacy `tools` package, which current
+          # cmdline-tools no longer carry; AGP fetches the platform it needs.
+          packages: platform-tools
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v5
+
+      - name: Build and unit-test
+        run: ./gradlew --stacktrace :app:assembleGithubDebug :app:testPlayDebugUnitTest :app:testGithubDebugUnitTest
+
+      # The release build is minified and the debug build is not, so a library
+      # R8 cannot shrink (a class it names that is not there) would otherwise
+      # first fail on the machine building a release. This runs R8 alone: it
+      # needs no keystore, and stops short of the step that asks for the web
+      # assets.
+      - name: Shrink the release build
+        run: ./gradlew --stacktrace :app:minifyGithubReleaseWithR8 :app:minifyPlayReleaseWithR8
+
+      - name: Upload test reports
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-test-reports
+          path: dayglance-android/app/build/reports/tests/
+          if-no-files-found: ignore
+
+  # An installable debug APK of the chosen branch, for a tester whose device
+  # shows a bug we cannot reproduce (#2272). Only on a manual run: every PR
+  # still gets just the compile-and-test job above.
+  #
+  # - It bundles the web assets (`npm run build:android`), which the job above
+  #   leaves out, so the app actually runs.
+  # - The `github` flavor: no Google Play billing, so it works on phones without
+  #   Google services (Huawei, many phones sold in China).
+  # - A debug build installs as com.dayglance.app.debug, BESIDE the tester's own
+  #   app: nothing is replaced and their data is untouched. It is signed with
+  #   the runner's throwaway debug key and is for testing only.
+  #
+  # Testers download it from the run's page (a GitHub login is needed for
+  # artifacts). It is kept for 14 days.
+  test-apk:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build web assets
+        run: npm run build:android
+
+      - name: Verify web assets were produced
+        run: test -f dayglance-android/app/src/main/assets/web/index.html
+
+      - name: Set up JDK
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v5
+
+      - name: Build debug APK
+        working-directory: dayglance-android
+        run: ./gradlew --stacktrace :app:assembleGithubDebug
+
+      # Named for the branch and commit, so a tester can tell builds apart.
+      - name: Name the APK
+        id: apk
+        env:
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          short_sha="$(git rev-parse --short HEAD)"
+          safe_ref="$(printf '%s' "$REF_NAME" | tr -c 'A-Za-z0-9._-' '-')"
+          name="dayglance-test-${safe_ref}-${short_sha}"
+          mkdir -p test-apk
+          cp dayglance-android/app/build/outputs/apk/github/debug/app-github-debug.apk "test-apk/${name}.apk"
+          echo "name=${name}" >> "$GITHUB_OUTPUT"
+
+      - name: Upload test APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.apk.outputs.name }}
+          path: test-apk/*.apk
+          if-no-files-found: error
+          retention-days: 14

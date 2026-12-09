@@ -1,0 +1,459 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Internet — load hosted DayGlance frontend (or remove if bundling locally) -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+
+    <!-- Calendar -->
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <uses-permission android:name="android.permission.WRITE_CALENDAR" />
+
+    <!-- Notifications -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Expedited WorkManager jobs run as a foreground service below Android 12
+         (launcher/LauncherRefreshWorker.kt); from 12 on they are JobScheduler
+         expedited jobs and this permission is unused. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Focus mode: Do Not Disturb control (requires user to grant DND access in system settings) -->
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
+
+    <!-- File access (Obsidian vault) -->
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="29" />
+
+    <!-- Microphone — for voice-to-task input via WebView getUserMedia -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+
+    <!-- Health Connect — runtime permissions (required on Android 14+ where HC is built in) -->
+    <uses-permission android:name="android.permission.health.READ_STEPS" />
+    <uses-permission android:name="android.permission.health.READ_SLEEP" />
+
+    <!-- GLANCElauncher (docs/launcher-integration.md): the permission the
+         LauncherProvider and LauncherIntentReceiver sit behind. signature OR a
+         known signer: the LAUNCHER's certificates (values/launcher_certs.xml),
+         so a Play-signed dayGLANCE and a sideloaded launcher still pair.
+         knownSigner needs Android 12; below it the permission is signature-only
+         and the launcher stays in demo mode. -->
+    <!-- The name is com.dayglance.permission.LAUNCHER in every release build
+         (the launcher requests exactly that); a debug build declares its own
+         (build.gradle.kts, launcherPermission), so a test APK installs beside
+         the store app: two packages with different signatures cannot both
+         declare one permission (#2272). -->
+    <permission
+        android:name="${launcherPermission}"
+        android:label="@string/launcher_permission_label"
+        android:description="@string/launcher_permission_description"
+        android:protectionLevel="signature|knownSigner"
+        android:knownCerts="@array/launcher_known_certs" />
+
+    <!-- Health Connect — queries block for devices running Health Connect as a standalone app -->
+    <queries>
+        <package android:name="com.google.android.apps.healthdata" />
+        <!-- The clock apps whose alarms GLANCEahead shows (alarm/ClockAlarm.kt).
+             Package visibility (Android 11+): without these the system will
+             not name the app that created the next alarm, and every alarm
+             read as "not a clock app's". Keep in sync with CLOCK_PACKAGES. -->
+        <package android:name="com.google.android.deskclock" />
+        <package android:name="com.sec.android.app.clockpackage" />
+        <package android:name="com.android.deskclock" />
+        <package android:name="com.oneplus.deskclock" />
+        <package android:name="com.coloros.alarmclock" />
+        <package android:name="com.huawei.deskclock" />
+        <package android:name="com.hihonor.deskclock" />
+        <!-- GLANCElauncher (bridge/LauncherPromo.kt). Package visibility
+             (Android 11+): without it the launcher always reads as not
+             installed, and Settings would keep offering it to people who
+             already have it. -->
+        <package android:name="app.glance.launcher" />
+    </queries>
+
+    <application
+        android:name=".DayGlanceApplication"
+        android:allowBackup="true"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="@xml/backup_rules"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:localeConfig="@xml/locales_config"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.DayGlance"
+        android:networkSecurityConfig="@xml/network_security_config">
+
+        <!-- Main activity — WebView shell -->
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:screenOrientation="unspecified"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|locale|layoutDirection"
+            android:windowSoftInputMode="adjustNothing"
+            android:launchMode="singleTop"
+            android:theme="@style/Theme.DayGlance.Starting">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- dayglance:// deep links — the widgets' taps (the month grid's
+                 cells: dayglance://day?date=YYYY-MM-DD&view=month) and the same
+                 URLs the iOS app opens. Stored as SharedDataStore.pendingDeepLink
+                 and drained by the web layer via NativeBridge.getPendingDeepLink. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="dayglance" />
+            </intent-filter>
+            <!-- Launcher shortcut: long-press app icon → "Voice Input" -->
+            <intent-filter>
+                <action android:name="com.dayglance.app.ACTION_VOICE_INPUT" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <!-- Launcher shortcut: long-press app icon → "Inbox Task" -->
+            <intent-filter>
+                <action android:name="com.dayglance.app.ACTION_ADD_INBOX_TASK" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <!-- Launcher shortcut: long-press app icon → "Scheduled Task" -->
+            <intent-filter>
+                <action android:name="com.dayglance.app.ACTION_ADD_TASK" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <!-- Share sheet: other apps can share plain text / URLs to dayGLANCE -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+            <!-- Intents transport: receive CREATE/COMPLETE/OPEN/QUERY as Activity intents (app already running) -->
+            <intent-filter>
+                <action android:name="app.dayglance.CREATE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="app.dayglance.COMPLETE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="app.dayglance.OPEN" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="app.dayglance.QUERY" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
+        </activity>
+
+        <!-- Health Connect rationale screen — Android 13 / standalone Health Connect APK path -->
+        <activity
+            android:name=".PermissionsRationaleActivity"
+            android:exported="true"
+            android:theme="@style/Theme.DayGlance.Settings">
+            <intent-filter>
+                <action android:name="androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE" />
+            </intent-filter>
+        </activity>
+
+        <!-- Health Connect rationale screen — Android 14+ / built-in Health Connect path -->
+        <activity-alias
+            android:name="ViewPermissionUsageActivity"
+            android:exported="true"
+            android:targetActivity=".PermissionsRationaleActivity"
+            android:permission="android.permission.START_VIEW_PERMISSION_USAGE">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW_PERMISSION_USAGE" />
+                <category android:name="android.intent.category.HEALTH_PERMISSIONS" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- Settings activity -->
+        <activity
+            android:name=".settings.SettingsActivity"
+            android:exported="false"
+            android:parentActivityName=".MainActivity" />
+
+        <!-- Quick Settings tiles — mirror the launcher shortcuts. Each launches
+             MainActivity with the matching action; JS picks it up via SharedDataStore. -->
+        <service
+            android:name=".tiles.VoiceInputTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_shortcut_voice"
+            android:label="@string/tile_voice_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <service
+            android:name=".tiles.AddInboxTaskTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_shortcut_add_task"
+            android:label="@string/tile_add_inbox_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <service
+            android:name=".tiles.AddScheduledTaskTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_shortcut_add_task"
+            android:label="@string/tile_add_scheduled_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <!-- Home screen widget: full agenda -->
+        <receiver
+            android:name=".widget.DayGlanceWidget"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.dayglance.app.widget.ACTION_REFRESH" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_info" />
+        </receiver>
+
+        <!-- Home screen widget: Up Next (next scheduled task detail) -->
+        <receiver
+            android:name=".widget.UpNextWidget"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.dayglance.app.widget.UPNEXT_REFRESH" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_upnext_info" />
+        </receiver>
+
+        <!-- Home screen widget: Goal (pinned goal card + child projects) -->
+        <receiver
+            android:name=".widget.GoalWidget"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.dayglance.app.widget.GOAL_REFRESH" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_goal_info" />
+        </receiver>
+
+        <activity
+            android:name=".widget.GoalWidgetConfigureActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
+        <!-- Home screen widget: Project (pinned project card + tasks) -->
+        <receiver
+            android:name=".widget.ProjectWidget"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.dayglance.app.widget.PROJECT_REFRESH" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_project_info" />
+        </receiver>
+
+        <activity
+            android:name=".widget.ProjectWidgetConfigureActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
+        <!-- Home screen widget: Day Dial (the day as a 24-hour dial; widget/dial/).
+             Its own minute tick is a broadcast to this receiver
+             (DayDialTicker), explicit by component. NEXT_ALARM_CLOCK_CHANGED
+             (exempt from the implicit-broadcast limits) redraws its alarm
+             mark the moment an alarm is set, moved or cleared. -->
+        <receiver
+            android:name=".widget.dial.DayDialWidget"
+            android:exported="true"
+            android:label="@string/widget_day_dial_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.app.action.NEXT_ALARM_CLOCK_CHANGED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_day_dial_info" />
+        </receiver>
+
+        <!-- Home screen widget: Month grid (six weeks, per-cell bitmaps) -->
+        <receiver
+            android:name=".widget.MonthGridWidget"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_month_info" />
+        </receiver>
+
+        <!--
+          RemoteViewsService that backs the scrollable ListView inside the widget.
+          Must be exported=true so the launcher process can bind to it, but the
+          binding is gated by the BIND_REMOTEVIEWS permission (held only by the system).
+        -->
+        <service
+            android:name=".widget.DayGlanceWidgetListService"
+            android:exported="true"
+            android:permission="android.permission.BIND_REMOTEVIEWS" />
+
+        <!-- Home screen widget: Month + agenda (the month grid beside or above
+             one day's agenda, paged with arrows; widget/MonthAgendaWidget.kt).
+             Exported for the host's APPWIDGET_UPDATE like every widget; the
+             arrows are explicit broadcasts to it, and all a stray one can do
+             is change the selected day. -->
+        <receiver
+            android:name=".widget.MonthAgendaWidget"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_month_agenda_info" />
+        </receiver>
+
+        <!-- RemoteViewsService behind the month + agenda widget's list: the
+             Today widget's factory in its month agenda mode. -->
+        <service
+            android:name=".widget.MonthAgendaListService"
+            android:exported="true"
+            android:permission="android.permission.BIND_REMOTEVIEWS" />
+
+        <!-- RemoteViewsService behind the month grid's GridView: one bitmap per
+             cell (see widget/MonthGridCellService.kt). Same export/permission
+             gating as the list service above. -->
+        <service
+            android:name=".widget.MonthGridCellService"
+            android:exported="true"
+            android:permission="android.permission.BIND_REMOTEVIEWS" />
+
+        <!-- Alarm broadcast receiver for scheduled reminders -->
+        <receiver
+            android:name=".notifications.ReminderReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Notification action button receiver (Snooze, Mark Complete) -->
+        <receiver
+            android:name=".notifications.NotificationActionReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.dayglance.app.ACTION_SNOOZE" />
+                <action android:name="com.dayglance.app.ACTION_COMPLETE" />
+            </intent-filter>
+        </receiver>
+
+        <!-- GLANCElauncher (docs/launcher-integration.md): the read-only snapshot
+             provider and the launcher's write receiver, both behind the launcher
+             permission. The receiver shares the envelope and the wake broadcast
+             with the automation receiver below but not its opt-in toggle. -->
+        <provider
+            android:name=".launcher.LauncherProvider"
+            android:authorities="${applicationId}.launcher"
+            android:exported="true"
+            android:readPermission="${launcherPermission}" />
+        <receiver
+            android:name=".launcher.LauncherIntentReceiver"
+            android:exported="true"
+            android:permission="${launcherPermission}">
+            <intent-filter>
+                <action android:name="com.dayglance.app.launcher.CREATE" />
+                <action android:name="com.dayglance.app.launcher.COMPLETE" />
+                <action android:name="com.dayglance.app.launcher.UNCOMPLETE" />
+                <action android:name="com.dayglance.app.launcher.MOVE" />
+                <action android:name="com.dayglance.app.launcher.RESIZE" />
+                <action android:name="com.dayglance.app.launcher.TOGGLE_ROUTINE" />
+                <action android:name="com.dayglance.app.launcher.REFRESH" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Intents transport: receives CREATE, COMPLETE, OPEN, QUERY broadcasts from Tasker/other apps -->
+        <receiver
+            android:name=".intents.IntentReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="app.dayglance.CREATE" />
+                <action android:name="app.dayglance.COMPLETE" />
+                <action android:name="app.dayglance.OPEN" />
+                <action android:name="app.dayglance.QUERY" />
+            </intent-filter>
+        </receiver>
+
+        <!-- AlarmManager-driven receiver that keeps the Up Next notification updated
+             even when the WebView is suspended in the background. -->
+        <receiver
+            android:name=".notifications.UpNextNotificationUpdater"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.dayglance.app.notification.UP_NEXT_TICK" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Re-registers reminder alarms + refreshes Up Next when the clock or
+             timezone changes (travel, DST, manual clock change). -->
+        <receiver
+            android:name=".notifications.TimeChangeReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.TIME_SET" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Fires at the next local midnight so every widget re-resolves the day
+             on the minute (see widget/MidnightRolloverReceiver.kt). Exact when
+             SCHEDULE_EXACT_ALARM is granted, inexact-while-idle otherwise. -->
+        <receiver
+            android:name=".widget.MidnightRolloverReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.dayglance.app.widget.MIDNIGHT_ROLLOVER" />
+            </intent-filter>
+        </receiver>
+
+        <!-- FileProvider: used by NativeBridge.shareFile() to expose cache-dir JSON
+             backup files to the system share sheet without WRITE_EXTERNAL_STORAGE. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
+    </application>
+
+</manifest>

@@ -1,0 +1,315 @@
+package com.dayglance.app.widget
+
+import android.app.PendingIntent
+import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProvider
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.graphics.Color
+import android.view.View
+import android.widget.RemoteViews
+import com.dayglance.app.R
+import com.dayglance.app.data.SharedDataStore
+import org.json.JSONObject
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+
+/**
+ * "Up Next" home screen widget.
+ *
+ * Shows rich detail for the next scheduled task: title, time range, time-until
+ * countdown, project, tags, notes preview, and up to 5 subtasks.
+ *
+ * Data comes from the same [SharedDataStore.widgetSnapshot] JSON written by the JS
+ * app. This widget reads the top-level "nextTask" object that the JS side computes
+ * as the nearest non-completed scheduled task that hasn't ended yet.
+ *
+ * Unlike [DayGlanceWidget], this widget is a static RemoteViews layout (no ListView).
+ * It updates whenever the JS app pushes a new snapshot and every 15 minutes via
+ * [WidgetUpdateWorker] (shared with [DayGlanceWidget]).
+ */
+class UpNextWidget : AppWidgetProvider() {
+
+    override fun onUpdate(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetIds: IntArray,
+    ) {
+        for (id in appWidgetIds) {
+            try { updateWidget(context, appWidgetManager, id) } catch (_: Throwable) { }
+        }
+    }
+
+    override fun onEnabled(context: Context) {
+        super.onEnabled(context)
+        // Piggyback on the shared background worker — schedule only if not running.
+        try { WidgetUpdateWorker.schedule(context) } catch (_: Throwable) { }
+    }
+
+    // onDisabled: do NOT cancel the worker — DayGlanceWidget may still need it.
+
+    // ── Widget rendering ──────────────────────────────────────────────────────
+
+    private fun updateWidget(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetId: Int,
+    ) {
+        val views = RemoteViews(context.packageName, R.layout.widget_upnext)
+        val dataStore = SharedDataStore(context)
+        val snapshot = dataStore.widgetSnapshot?.let { runCatching { JSONObject(it) }.getOrNull() }
+        val use24Hour = widgetUses24HourClock(context, snapshot)
+        val resolved = resolveWidgetDay(snapshot, dataStore)
+        val freshness = resolved.freshness
+
+        // Header date — the rendered day's own label: a projected day's when
+        // today is one of the payload's days, yesterday's on a stale snapshot.
+        val dateLabel = resolved.fields?.optString("dateLabel")?.takeIf { it.isNotBlank() }
+            ?: formatTodayLabel(context)
+        views.setTextViewText(R.id.tv_upnext_date, dateLabel)
+
+        if (resolved.isProjected) {
+            // Soft tier: it IS today's Up Next, planned in advance. Secondary
+            // line, nothing dimmed, countdown live, buttons as usual.
+            views.setTextViewText(R.id.tv_upnext_stale, formatPlannedLabel(context, freshness, use24Hour))
+            views.setThemedTextColor(context, R.id.tv_upnext_stale, R.color.widget_text_secondary)
+            views.setViewVisibility(R.id.tv_upnext_stale, View.VISIBLE)
+        }
+
+        // Stale: "UP NEXT" is a claim about now, so the pill becomes the state
+        // label, the banner carries the absolute capture time, and both content
+        // states dim. The task itself stays visible — it is what the user last
+        // saw, and hiding it would look like data loss.
+        if (freshness.isStale) {
+            views.setTextViewText(R.id.tv_upnext_pill, context.getString(R.string.widget_outdated))
+            views.setTextViewText(R.id.tv_upnext_stale, formatStaleLabel(context, freshness, use24Hour))
+            views.setViewVisibility(R.id.tv_upnext_stale, View.VISIBLE)
+            views.setFloat(R.id.layout_upnext_task, "setAlpha", STALE_CONTENT_ALPHA)
+            views.setFloat(R.id.layout_upnext_empty, "setAlpha", STALE_CONTENT_ALPHA)
+            // "Nothing up next / all done for today" is present tense too.
+            views.setTextViewText(R.id.tv_upnext_empty_title, context.getString(R.string.widget_outdated))
+            views.setTextViewText(R.id.tv_upnext_empty_sub, context.getString(R.string.widget_open_to_refresh))
+        }
+
+        // Tap: today's calendar, where the up-next task is (WidgetLinks).
+        views.setOnClickPendingIntent(
+            R.id.upnext_root,
+            WidgetLinks.pendingIntent(context, REQUEST_CODE_LAUNCH, WidgetLinks.TODAY),
+        )
+
+        // Refresh button
+        val refreshIntent = Intent(ACTION_REFRESH).apply {
+            component = ComponentName(context, UpNextWidget::class.java)
+        }
+        val refreshPi = PendingIntent.getBroadcast(
+            context, REQUEST_CODE_REFRESH, refreshIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        views.setOnClickPendingIntent(R.id.btn_upnext_refresh, refreshPi)
+
+        // Show task or empty state. A projected day shipped its first task and
+        // the whole rest of its list; promote by the clock, because a day built
+        // yesterday evening cannot know it is 15:10 now.
+        // The pushed day too: the app can sit in the background for hours
+        // (its timers stop), and the pushed nextTask then stays up after it
+        // ends. While it has not ended the promotion returns that same object,
+        // notes and subtasks included.
+        val promotes = resolved.isProjected || resolved.tier == WidgetDayTier.PUSHED
+        val nextTask = if (promotes && resolved.fields != null) {
+            val now = LocalTime.now()
+            promoteProjectedUpNext(resolved.fields, now.hour * 60 + now.minute).first
+        } else {
+            resolved.fields?.optJSONObject("nextTask")
+        }
+        if (nextTask != null) {
+            views.setViewVisibility(R.id.layout_upnext_task, View.VISIBLE)
+            views.setViewVisibility(R.id.layout_upnext_empty, View.GONE)
+            bindTaskViews(context, views, nextTask, use24Hour, live = !freshness.isStale)
+        } else {
+            views.setViewVisibility(R.id.layout_upnext_task, View.GONE)
+            views.setViewVisibility(R.id.layout_upnext_empty, View.VISIBLE)
+        }
+
+        appWidgetManager.updateAppWidget(appWidgetId, views)
+    }
+
+    /** @param live whether the snapshot is today's; false suppresses every countdown and in-progress claim. */
+    private fun bindTaskViews(context: Context, views: RemoteViews, task: JSONObject, use24Hour: Boolean, live: Boolean) {
+        // Color bar
+        try {
+            val colorHex = task.optString("colorHex", "#3b82f6")
+            views.setInt(R.id.upnext_color_bar, "setBackgroundColor", Color.parseColor(colorHex))
+        } catch (_: Throwable) { }
+
+        // Title
+        views.setTextViewText(R.id.tv_upnext_title, task.optString("title", "").ifEmpty { context.getString(R.string.widget_untitled) })
+
+        // Time range + time-until countdown
+        val startTime = task.optString("startTime", "")
+        val duration = task.optInt("duration", 0)
+        val (timeStr, timeUntilStr) = buildTimeStrings(context, startTime, duration, use24Hour, live)
+        views.setTextViewText(R.id.tv_upnext_time, timeStr)
+        if (timeUntilStr.isNotEmpty()) {
+            views.setTextViewText(R.id.tv_upnext_time_until, timeUntilStr)
+            views.setViewVisibility(R.id.tv_upnext_time_until, View.VISIBLE)
+        } else {
+            views.setViewVisibility(R.id.tv_upnext_time_until, View.GONE)
+        }
+
+        // Project chip
+        val projectName = task.optString("projectName", "")
+        if (projectName.isNotEmpty()) {
+            views.setTextViewText(R.id.tv_upnext_project, projectName)
+            views.setViewVisibility(R.id.tv_upnext_project, View.VISIBLE)
+        } else {
+            views.setViewVisibility(R.id.tv_upnext_project, View.GONE)
+        }
+
+        // Tags
+        val tagsArray = task.optJSONArray("tags")
+        if (tagsArray != null && tagsArray.length() > 0) {
+            val tagStr = (0 until tagsArray.length()).joinToString("  ") { "#${tagsArray.optString(it)}" }
+            views.setTextViewText(R.id.tv_upnext_tags, tagStr)
+            views.setViewVisibility(R.id.tv_upnext_tags, View.VISIBLE)
+        } else {
+            views.setViewVisibility(R.id.tv_upnext_tags, View.GONE)
+        }
+
+        // Notes preview
+        val notes = task.optString("notes", "").trim()
+        if (notes.isNotEmpty()) {
+            views.setTextViewText(R.id.tv_upnext_notes, notes)
+            views.setViewVisibility(R.id.tv_upnext_notes, View.VISIBLE)
+        } else {
+            views.setViewVisibility(R.id.tv_upnext_notes, View.GONE)
+        }
+
+        // Subtasks (up to 5 rows)
+        val subtasksArray = task.optJSONArray("subtasks")
+        val subtaskCount = subtasksArray?.length() ?: 0
+        views.setViewVisibility(
+            R.id.tv_upnext_subtasks_header,
+            if (subtaskCount > 0) View.VISIBLE else View.GONE,
+        )
+
+        val subtaskRows = listOf(
+            Triple(R.id.row_subtask_1, R.id.tv_subtask_1_check, R.id.tv_subtask_1_title),
+            Triple(R.id.row_subtask_2, R.id.tv_subtask_2_check, R.id.tv_subtask_2_title),
+            Triple(R.id.row_subtask_3, R.id.tv_subtask_3_check, R.id.tv_subtask_3_title),
+            Triple(R.id.row_subtask_4, R.id.tv_subtask_4_check, R.id.tv_subtask_4_title),
+            Triple(R.id.row_subtask_5, R.id.tv_subtask_5_check, R.id.tv_subtask_5_title),
+        )
+        for ((idx, row) in subtaskRows.withIndex()) {
+            val (rowId, checkId, titleId) = row
+            val sub = subtasksArray?.optJSONObject(idx)
+            if (sub != null) {
+                val completed = sub.optBoolean("completed", false)
+                views.setViewVisibility(rowId, View.VISIBLE)
+                views.setTextViewText(checkId, if (completed) "✓" else "○")
+                views.setTextViewText(titleId, sub.optString("title", ""))
+            } else {
+                views.setViewVisibility(rowId, View.GONE)
+            }
+        }
+    }
+
+    // ── Time helpers ──────────────────────────────────────────────────────────
+
+    /**
+     * Returns a pair of (timeRangeStr, timeUntilStr).
+     *
+     * timeRangeStr: e.g. "2:30 PM – 3:15 PM" or "14:30 – 15:15"
+     * timeUntilStr: e.g. "in 15m", "in 1h 30m", "in progress", or "" when ended
+     *
+     * The task carries only "HH:mm", a time on the SNAPSHOT'S day, so the
+     * wall-clock comparison behind timeUntilStr is meaningful only when that
+     * day is today ([live]). On any other day the range still prints — it is
+     * a fact about the block — and the countdown is left empty rather than
+     * reporting yesterday's 8 AM block as "in progress" this morning.
+     */
+    private fun buildTimeStrings(
+        context: Context,
+        startTime: String,
+        duration: Int,
+        use24Hour: Boolean,
+        live: Boolean,
+    ): Pair<String, String> {
+        if (startTime.isEmpty()) return Pair("", "")
+        return try {
+            val parts = startTime.split(":").map { it.toInt() }
+            val startMin = parts[0] * 60 + (parts.getOrNull(1) ?: 0)
+            val endMin = startMin + duration
+
+            val start = LocalTime.of(parts[0], parts.getOrNull(1) ?: 0)
+            val fmt = if (use24Hour) DateTimeFormatter.ofPattern("H:mm") else DateTimeFormatter.ofPattern("h:mm a")
+
+            val timeRangeStr = if (duration > 0) {
+                // A block past midnight wraps (LocalTime.of threw, and the
+                // catch dropped the range for a raw start time).
+                val end = LocalTime.of(endMin / 60 % 24, endMin % 60)
+                WidgetTimeRange.format(start, end, use24Hour)
+            } else {
+                start.format(fmt)
+            }
+
+            val now = LocalTime.now()
+            val nowMin = now.hour * 60 + now.minute
+            val timeUntilStr = when {
+                !live -> ""
+                nowMin < startMin -> {
+                    val diff = startMin - nowMin
+                    if (diff >= 60) {
+                        val h = diff / 60
+                        val m = diff % 60
+                        if (m == 0) context.getString(R.string.upnext_in_h, h) else context.getString(R.string.upnext_in_h_m, h, m)
+                    } else {
+                        context.getString(R.string.upnext_in_m, diff)
+                    }
+                }
+                nowMin < endMin -> context.getString(R.string.upnext_in_progress)
+                else -> "" // task has ended — no badge
+            }
+
+            Pair(timeRangeStr, timeUntilStr)
+        } catch (_: Throwable) {
+            Pair(startTime, "")
+        }
+    }
+
+    private fun formatTodayLabel(context: Context): String = try {
+        formatWidgetDate(context)
+    } catch (_: Throwable) { context.getString(R.string.widget_today) }
+
+    // ── Manual refresh broadcast ──────────────────────────────────────────────
+
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == ACTION_REFRESH) {
+            try { WidgetUpdateWorker.scheduleImmediate(context) } catch (_: Throwable) { }
+            requestUpdate(context)
+        } else {
+            super.onReceive(context, intent)
+        }
+    }
+
+    // ── Companion: trigger widget refresh from outside ────────────────────────
+
+    companion object {
+        const val ACTION_REFRESH = "com.dayglance.app.widget.UPNEXT_REFRESH"
+        private const val REQUEST_CODE_LAUNCH = 200
+        private const val REQUEST_CODE_REFRESH = 201
+
+        fun requestUpdate(context: Context) {
+            try {
+                val manager = AppWidgetManager.getInstance(context)
+                val ids = manager.getAppWidgetIds(ComponentName(context, UpNextWidget::class.java))
+                if (ids.isEmpty()) return
+                val intent = Intent(AppWidgetManager.ACTION_APPWIDGET_UPDATE).apply {
+                    component = ComponentName(context, UpNextWidget::class.java)
+                    putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, ids)
+                }
+                context.sendBroadcast(intent)
+            } catch (_: Throwable) { }
+        }
+    }
+}

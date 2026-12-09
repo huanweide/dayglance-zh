@@ -1,0 +1,614 @@
+import React from 'react';
+import { BookOpen, Check, Loader, Sparkles, Telescope, X } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import { useDayPlannerCtx } from '../context/DayPlannerContext.jsx';
+import { useFeaturesCtx } from '../context/FeaturesContext.jsx';
+import { useSyncCtx } from '../context/SyncContext.jsx';
+import { SOURCE_APPS } from '../native.js';
+import SuggestionAutocomplete from './SuggestionAutocomplete.jsx';
+import QuickAddChips from './QuickAddChips.jsx';
+import TaskProjectField from './TaskProjectField.jsx';
+import TaskTagPicker from './TaskTagPicker.jsx';
+import RecurrencePicker from './RecurrencePicker.jsx';
+import LastGlanceBadge from './LastGlanceBadge.jsx';
+import TaskDeadlineField from './TaskDeadlineField.jsx';
+import FollowUpDestination from './FollowUpDestination.jsx';
+import TaskModalNotes from './TaskModalNotes.jsx';
+import { DurationField, EndTimeField } from './TaskTimeFields.jsx';
+import TaskMetadataLine from './TaskMetadataLine.jsx';
+import { extractTags, getRecurrenceLabel } from '../utils/taskUtils.js';
+import { formatTaskDuration } from '../utils/formatDuration.js';
+import { formatLocalizedDate } from '../utils/localeFormatting.js';
+import { aiFeatureOn } from '../ai.js';
+import { submitModifierLabel, submitShortcutHandler } from '../utils/submitShortcut.js';
+
+const DesktopNewTaskModal = () => {
+  const { t, i18n } = useTranslation();
+  const {
+    showAddTask, setShowAddTask,
+    isMobile, isTablet,
+    newTask, setNewTask,
+    newTaskInputRef,
+    mobileEditingTask, setMobileEditingTask,
+    mobileEditIsInbox, setMobileEditIsInbox,
+    selectedDate,
+    cardBg, borderClass, textPrimary, textSecondary, darkMode, hoverBg, colors,
+    formatTime, use24HourClock,
+    showNewTaskDeadlinePicker, setShowNewTaskDeadlinePicker,
+    showRecurrencePicker, setShowRecurrencePicker,
+    showDatePicker, setShowDatePicker,
+    showColorPicker, setShowColorPicker,
+    showRecurrenceEndDatePicker, setShowRecurrenceEndDatePicker,
+    setShowTimePicker,
+    deadlinePickerTaskId, setDeadlinePickerTaskId,
+    tasks,
+    suggestions, showSuggestions, selectedSuggestionIndex, suggestionContext,
+    addTask, saveMobileEditTask, moveToRecycleBin, sendTaskToBucket,
+    applySuggestionForNewTask,
+    handleNewTaskInputChange, handleNewTaskInputKeyDown,
+    dismissNlChip, editNewTaskTitle,
+  } = useDayPlannerCtx();
+  const { aiConfig, taskAISuggestion, setTaskAISuggestion, taskAISuggestionLoading, triggerTaskAISuggestion, goalsProjectsEnabled, multiUserEnabled, users } = useFeaturesCtx();
+  const { wikilinkCandidates = [] } = useSyncCtx() || {};
+
+  // Wikilink autocomplete: detect [[partial at end of title
+  const wikilinkMatch = newTask.title.match(/\[\[([^\]]*)?$/);
+  const wikilinkQuery = wikilinkMatch ? (wikilinkMatch[1] ?? '') : null;
+  const wikilinkSuggestions = wikilinkQuery !== null && wikilinkCandidates.length > 0
+    ? wikilinkCandidates.filter(c => c.toLowerCase().includes(wikilinkQuery.toLowerCase())).slice(0, 8)
+    : [];
+  const applyWikilinkSuggestion = (noteName) => {
+    const newTitle = newTask.title.replace(/\[\[([^\]]*)?$/, `[[${noteName}]]`);
+    setNewTask(prev => ({ ...prev, title: newTitle }));
+    newTaskInputRef.current?.focus();
+  };
+
+  // Bucket List items use this editor in inbox flavor, but the Bucket is
+  // deliberately pressure-free: no deadline, no priority, no project. Those
+  // controls are hidden (a stored deadline would be inert anyway — every
+  // deadline/priority consumer excludes bucket items). The notes & subtasks
+  // panel below, which every task has here, is their only surface.
+  const isBucketItem = !!mobileEditingTask?.bucketId;
+  // Where a key is text being typed: the title, the notes and the subtasks.
+  const isTextField = (el) => el?.tagName === 'INPUT' || el?.tagName === 'TEXTAREA' || !!el?.isContentEditable;
+  // Ctrl/Cmd+Enter saves from any field, the notes included (#2276). Plain
+  // Enter only submits from the title.
+  const onSubmitShortcut = submitShortcutHandler();
+
+  if (!showAddTask || isMobile) return null;
+
+  return (
+        <div className="fixed inset-0 bg-black/50 flex justify-center overflow-y-auto py-6 z-[80]" onClick={() => { setShowAddTask(false); setShowNewTaskDeadlinePicker(false); setMobileEditingTask(null); }}>
+          <form
+            data-task-form
+            className={`${cardBg} rounded-lg shadow-xl p-6 ${borderClass} border max-w-lg w-full mx-4 my-auto`}
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (mobileEditingTask) {
+                saveMobileEditTask();
+              } else {
+                const addToInbox = e.nativeEvent.submitter?.dataset.inbox === 'true' || newTask.openInInbox;
+                addTask(addToInbox);
+              }
+              setShowNewTaskDeadlinePicker(false);
+            }}
+            onKeyDownCapture={onSubmitShortcut}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') {
+                e.preventDefault();
+                // Consume the event: without this it bubbles on to useModalClose's
+                // document listener, which by then sees showAddTask already false
+                // (React flushes before the event reaches document) and closes the
+                // next open modal underneath — e.g. the Bucket List this editor
+                // was opened from.
+                e.stopPropagation();
+                if (showRecurrencePicker) {
+                  setShowRecurrencePicker(false);
+                } else if (showNewTaskDeadlinePicker) {
+                  setShowNewTaskDeadlinePicker(false);
+                } else if (deadlinePickerTaskId) {
+                  setDeadlinePickerTaskId(null);
+                } else if (showDatePicker) {
+                  setShowDatePicker(false);
+                } else if (showRecurrenceEndDatePicker) {
+                  setShowRecurrenceEndDatePicker(null);
+                } else {
+                  setShowAddTask(false);
+                  setMobileEditingTask(null);
+                }
+              } else if (isTextField(e.target)) {
+                // Typing: a note's spaces and carets are text, not shortcuts.
+                // ('^' in the title still toggles Full Day, as it always has.)
+                if (e.key === '^' && e.target === newTaskInputRef.current && !newTask.openInInbox) {
+                  e.preventDefault();
+                  setNewTask({ ...newTask, isAllDay: !newTask.isAllDay });
+                }
+              } else if (e.key === '^' && !newTask.openInInbox) {
+                // '^' toggles Full Day for scheduled tasks
+                e.preventDefault();
+                setNewTask({ ...newTask, isAllDay: !newTask.isAllDay });
+              } else if (e.key === ' ') {
+                // Prevent SPACE from activating buttons
+                e.preventDefault();
+              }
+            }}
+          >
+            <h3 className={`font-semibold ${textPrimary} mb-4 text-lg`}>
+              {mobileEditingTask ? t('task.editTask') : newTask.openInInbox ? t('task.newInbox') : t('task.newScheduled')}
+            </h3>
+            <div className="space-y-4">
+              {/* A follow-up: the Inbox or the timeline (#2422). */}
+              <FollowUpDestination />
+              {/* Source attribution — shown when editing a task created via lastGLANCE */}
+              {mobileEditingTask?.source_app === SOURCE_APPS.LASTGLANCE && (
+                <div className={`flex items-center gap-1.5 text-xs ${textSecondary}`}>
+                  <LastGlanceBadge size={14} className="flex-shrink-0" />
+                  <span>{t('task.addedByLastGlance')}</span>
+                </div>
+              )}
+              <div className="relative tag-autocomplete-container">
+                <input
+                  ref={newTaskInputRef}
+                  type="text"
+                  placeholder={newTask.openInInbox ? t('task.titlePlaceholderInbox') : t('task.titlePlaceholderScheduled')}
+                  value={newTask.title}
+                  onChange={handleNewTaskInputChange}
+                  onKeyDown={handleNewTaskInputKeyDown}
+                  autoFocus={!(isTablet && mobileEditingTask)}
+                  className={`w-full px-3 py-2 border ${borderClass} rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 ${darkMode ? 'bg-gray-700 text-white' : 'bg-white text-stone-900'}`}
+                />
+                {showSuggestions && suggestionContext === 'newTask' && (
+                  <SuggestionAutocomplete
+                    suggestions={suggestions}
+                    selectedIndex={selectedSuggestionIndex}
+                    onSelect={applySuggestionForNewTask}
+                    cardBg={cardBg}
+                    borderClass={borderClass}
+                    textPrimary={textPrimary}
+                    hoverBg={hoverBg}
+                  />
+                )}
+                {/* Natural-language parse chips — tap to undo a parse */}
+                {!mobileEditingTask && (
+                  <QuickAddChips chips={newTask.nlChips} onDismiss={dismissNlChip} darkMode={darkMode} />
+                )}
+                {/* Wikilink autocomplete dropdown */}
+                {wikilinkSuggestions.length > 0 && (
+                  <div className={`absolute top-full left-0 mt-1 ${cardBg} rounded-lg p-1 z-50 shadow-xl border ${borderClass} min-w-[200px] max-h-48 overflow-y-auto`}>
+                    {wikilinkSuggestions.map(name => (
+                      <button
+                        key={name}
+                        type="button"
+                        onClick={(e) => { e.preventDefault(); e.stopPropagation(); applyWikilinkSuggestion(name); }}
+                        onMouseDown={(e) => e.preventDefault()}
+                        className={`w-full text-left px-2 py-1.5 rounded text-sm flex items-center gap-2 ${textPrimary} ${hoverBg}`}
+                      >
+                        <BookOpen size={12} className="flex-shrink-0 opacity-50" />
+                        <span className="truncate">{name}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {/* AI duration + tag suggestion */}
+                {aiFeatureOn(aiConfig, 'durationEstimate') && !mobileEditingTask && (
+                  taskAISuggestionLoading ? (
+                    <div className={`mt-1.5 flex items-center gap-1.5 text-xs ${darkMode ? 'text-purple-400' : 'text-purple-600'}`}>
+                      <Loader size={11} className="animate-spin" />
+                      <span>{t('task.estimating')}</span>
+                    </div>
+                  ) : taskAISuggestion ? (
+                    <div className={`mt-1.5 flex items-center gap-1.5 text-xs ${darkMode ? 'text-purple-300' : 'text-purple-700'}`}>
+                      <Sparkles size={11} className="text-purple-400 flex-shrink-0" />
+                      <span className="font-medium">{formatTaskDuration(taskAISuggestion.duration, t)}</span>
+                      {taskAISuggestion.tags?.length > 0 && (
+                        <>
+                          <span className={textSecondary}>·</span>
+                          <span className="opacity-75">{taskAISuggestion.tags.map(t => '#' + t).join(' ')}</span>
+                        </>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setNewTask(prev => {
+                            const existing = extractTags(prev.title);
+                            const newTags = (taskAISuggestion.tags || []).filter(t => !existing.includes(t));
+                            const title = newTags.length > 0 ? prev.title.trimEnd() + ' ' + newTags.map(t => '#' + t).join(' ') : prev.title;
+                            return { ...prev, duration: taskAISuggestion.duration, title };
+                          });
+                          setTaskAISuggestion(null);
+                        }}
+                        className={`ml-auto px-2 py-0.5 rounded text-xs font-medium transition-colors ${darkMode ? 'bg-purple-900/60 hover:bg-purple-800/60 text-purple-200' : 'bg-purple-100 hover:bg-purple-200 text-purple-700'}`}
+                      >
+                        {t('common.apply', { defaultValue: 'Apply' })}
+                      </button>
+                      <button type="button" onClick={() => setTaskAISuggestion(null)} className={`p-0.5 rounded transition-colors ${darkMode ? 'hover:bg-white/10' : 'hover:bg-black/5'}`}>
+                        <X size={11} className={textSecondary} />
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="mt-1.5">
+                      <button
+                        type="button"
+                        onClick={triggerTaskAISuggestion}
+                        className={`flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-medium transition-colors ${darkMode ? 'bg-purple-500/20 hover:bg-purple-500/30 text-purple-400' : 'bg-purple-100 hover:bg-purple-200 text-purple-600'}`}
+                      >
+                        <Sparkles size={9} />
+                        {t('common.ai')}
+                      </button>
+                    </div>
+                  )
+                )}
+              </div>
+              {/* Tags: #words in the title, picked from the tags in use (#2308) */}
+              <TaskTagPicker id="task-tag-picker" title={newTask.title} onEditTitle={editNewTaskTitle} />
+              {/* Project assignment (only when Goals & Projects is enabled;
+                  never for Bucket List items — a PLANNER without a project) */}
+              {goalsProjectsEnabled && !isBucketItem && (
+                <TaskProjectField newTask={newTask} setNewTask={setNewTask} />
+              )}
+              {multiUserEnabled && users.filter(u => !u.deleted).length > 0 && (
+                <div>
+                  <label className={`block text-sm ${textSecondary} mb-1`}>
+                    {t('task.assignTo')} <span className={`text-xs ${textSecondary} opacity-70`}>{t('task.assignmentEverybodyHint', { defaultValue: '(empty = everybody)' })}</span>
+                  </label>
+                  <div className="flex flex-wrap gap-2">
+                    {users.filter(u => !u.deleted).map(u => {
+                      const key = u.syncId ?? u.id;
+                      const task = mobileEditingTask || newTask;
+                      const assigned = task.assignedUserSyncIds ?? [];
+                      const isSelected = assigned.includes(key);
+                      const toggle = () => {
+                        const newAssigned = isSelected
+                          ? assigned.filter(id => id !== key)
+                          : [...assigned, key];
+                        if (mobileEditingTask) {
+                          setMobileEditingTask(prev => ({ ...prev, assignedUserSyncIds: newAssigned }));
+                        } else {
+                          setNewTask(prev => ({ ...prev, assignedUserSyncIds: newAssigned }));
+                        }
+                      };
+                      return (
+                        <button
+                          key={u.id}
+                          type="button"
+                          onClick={toggle}
+                          className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-sm border transition-colors ${isSelected
+                            ? `border-blue-500 ${darkMode ? 'bg-blue-500/20 text-blue-300' : 'bg-blue-50 text-blue-700'}`
+                            : `${borderClass} ${darkMode ? 'bg-gray-700 text-gray-300' : 'bg-white text-stone-600'}`}`}
+                        >
+                          <span
+                            style={{ width: 18, height: 18, fontSize: 10 }}
+                            className="rounded-full bg-gray-500 text-white flex items-center justify-center font-semibold leading-none flex-shrink-0"
+                          >
+                            {u.name[0].toUpperCase()}
+                          </span>
+                          {u.name}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+              <div className="grid grid-cols-3 gap-3">
+                {newTask.openInInbox ? (
+                  <>
+                    <div>
+                      <label className={`block text-sm ${textSecondary} mb-1`}>{t('task.color')}</label>
+                      <div className="relative color-picker-container">
+                        <button
+                          type="button"
+                          onClick={() => setShowColorPicker(showColorPicker === 'newTask' ? null : 'newTask')}
+                          className={`w-full h-10 ${newTask.color || colors[0].class} rounded-lg border ${borderClass}`}
+                        />
+                        {showColorPicker === 'newTask' && (
+                          <div className={`absolute top-12 left-0 ${cardBg} rounded-lg p-2 shadow-xl z-20 border ${borderClass} min-w-[120px]`}>
+                            <div className="grid grid-cols-3 gap-1">
+                              {colors.map((color) => (
+                                <button
+                                  type="button"
+                                  key={color.class}
+                                  onClick={() => {
+                                    setNewTask({ ...newTask, color: color.class });
+                                    setShowColorPicker(null);
+                                  }}
+                                  className={`${color.class} w-8 h-8 rounded-full hover:scale-110 transition-transform`}
+                                  title={color.name}
+                                />
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                    {!isBucketItem && (<>
+                    <div>
+                      <label className={`block text-sm ${textSecondary} mb-1`}>{t('task.priority')}</label>
+                      <button
+                        type="button"
+                        onClick={() => !newTask.projectId && setNewTask({ ...newTask, priority: ((newTask.priority || 0) + 1) % 4 })}
+                        disabled={!!newTask.projectId}
+                        className={`w-full h-10 px-3 border ${borderClass} rounded-lg ${darkMode ? 'bg-gray-700' : 'bg-white'} flex items-center justify-center gap-1 ${newTask.projectId ? 'opacity-50 cursor-not-allowed' : ''}`}
+                        title={newTask.projectId
+                          ? t('task.priorityUnavailableForProject', { defaultValue: 'Not available for project tasks' })
+                          : [t('task.noPriority'), t('task.lowPriority'), t('task.mediumPriority'), t('task.highPriority')][newTask.priority || 0]}
+                      >
+                        {[1, 2, 3].map((level) => (
+                          <div
+                            key={level}
+                            className={`w-4 h-1 rounded-full ${(newTask.priority || 0) >= level ? 'bg-orange-500' : darkMode ? 'bg-gray-600' : 'bg-stone-300'}`}
+                          />
+                        ))}
+                      </button>
+                    </div>
+                    <TaskDeadlineField newTask={newTask} setNewTask={setNewTask} />
+                    </>)}
+                    {/* Duration (#2367): the block the task takes when it is
+                        dragged onto the timeline, as on the phone. A Bucket
+                        item has it in place of priority and deadline. */}
+                    <div data-inbox-duration>
+                      <label className={`block text-sm ${textSecondary} mb-1`}>{t('task.duration')}</label>
+                      <DurationField
+                        value={newTask.duration}
+                        onChange={(duration) => setNewTask(prev => ({ ...prev, duration }))}
+                        className={`w-full px-3 py-2 border ${borderClass} rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 ${darkMode ? 'bg-gray-700 text-white' : 'bg-white text-stone-900'}`}
+                      />
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    {/* Row 1: Color, Date, Recurrence */}
+                    <div>
+                      <label className={`block text-sm ${textSecondary} mb-1`}>{t('task.color')}</label>
+                      <div className="relative color-picker-container">
+                        <button
+                          type="button"
+                          onClick={() => setShowColorPicker(showColorPicker === 'newTask' ? null : 'newTask')}
+                          className={`w-full h-10 ${newTask.color || colors[0].class} rounded-lg border ${borderClass}`}
+                        />
+                        {showColorPicker === 'newTask' && (
+                          <div className={`absolute top-12 left-0 ${cardBg} rounded-lg p-2 shadow-xl z-20 border ${borderClass} min-w-[120px]`}>
+                            <div className="grid grid-cols-3 gap-1">
+                              {colors.map((color) => (
+                                <button
+                                  type="button"
+                                  key={color.class}
+                                  onClick={() => {
+                                    setNewTask({ ...newTask, color: color.class });
+                                    setShowColorPicker(null);
+                                  }}
+                                  className={`${color.class} w-8 h-8 rounded-full hover:scale-110 transition-transform`}
+                                  title={color.name}
+                                />
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                    <div>
+                      <label className={`block text-sm ${textSecondary} mb-1`}>{t('task.date')}</label>
+                      {(() => {
+                        const isRecurringEdit = mobileEditingTask && typeof mobileEditingTask.id === 'string' && mobileEditingTask.id.startsWith('recurring-');
+                        const dateDisabled = newTask.keepUnscheduled || (isRecurringEdit && (mobileEditingTask.recurrenceType === 'daily' || newTask.recurrence?.type === 'daily'));
+                        return (
+                          <button
+                            type="button"
+                            onClick={() => !dateDisabled && setShowDatePicker(true)}
+                            disabled={dateDisabled}
+                            className={`w-full px-3 py-2 border ${borderClass} rounded-lg text-left text-sm ${darkMode ? 'bg-gray-700 text-white' : 'bg-white'} ${dateDisabled ? 'opacity-50 cursor-not-allowed' : ''}`}
+                          >
+                            {newTask.date ? formatLocalizedDate(new Date(newTask.date + 'T12:00:00'), { month: 'short', day: 'numeric' }) : t('goals.selectDate')}
+                          </button>
+                        );
+                      })()}
+                    </div>
+                    <div className="relative">
+                      <label className={`block text-sm ${textSecondary} mb-1`}>{t('task.repeat')}</label>
+                      <button
+                        type="button"
+                        onClick={() => !newTask.keepUnscheduled && setShowRecurrencePicker(!showRecurrencePicker)}
+                        disabled={newTask.keepUnscheduled}
+                        className={`w-full px-3 py-2 border ${borderClass} rounded-lg text-left text-sm ${darkMode ? 'bg-gray-700 text-white' : 'bg-white'} ${newTask.recurrence ? 'ring-2 ring-blue-500' : ''} ${newTask.keepUnscheduled ? 'opacity-50 cursor-not-allowed' : ''}`}
+                      >
+                        {newTask.recurrence ? getRecurrenceLabel(newTask.recurrence, t, i18n.resolvedLanguage || i18n.language) : t('task.noRepeat')}
+                      </button>
+                      {showRecurrencePicker && <RecurrencePicker placement="bottom" highlightSelected />}
+                    </div>
+                    {/* Shows only when the task stays unscheduled (a project
+                        task kept in the inbox) and never for a series: a
+                        scheduled task carries no deadline, so the control
+                        renders nothing for one. */}
+                    <TaskDeadlineField newTask={newTask} setNewTask={setNewTask} />
+                    {newTask.recurrence && (
+                      <div className="col-span-full">
+                        <label className={`block text-xs font-medium ${textSecondary} mb-1`}>{t('task.recurrenceEnds')}</label>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const { endDate: _e, maxOccurrences: _m, ...rest } = newTask.recurrence;
+                              setNewTask({ ...newTask, recurrence: rest });
+                            }}
+                            className={`px-3 py-1.5 text-sm rounded-lg border ${borderClass} ${
+                              !newTask.recurrence.endDate && !newTask.recurrence.maxOccurrences
+                                ? 'bg-blue-600 text-white border-blue-600'
+                                : `${darkMode ? 'bg-gray-700 text-white' : 'bg-white'}`
+                            }`}
+                          >
+                            {t('common.never')}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setShowRecurrenceEndDatePicker({ source: 'new' })}
+                            className={`px-3 py-1.5 text-sm rounded-lg border ${borderClass} ${
+                              newTask.recurrence.endDate
+                                ? 'bg-blue-600 text-white border-blue-600'
+                                : `${darkMode ? 'bg-gray-700 text-white' : 'bg-white'}`
+                            }`}
+                          >
+                            {newTask.recurrence.endDate
+                              ? `${t('strip.until')} ${formatLocalizedDate(new Date(newTask.recurrence.endDate + 'T12:00:00'), { month: 'short', day: 'numeric' })}`
+                              : t('recurrence.onDate')}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (!newTask.recurrence.maxOccurrences) {
+                                const { endDate: _e, ...rest } = newTask.recurrence;
+                                setNewTask({ ...newTask, recurrence: { ...rest, maxOccurrences: 10 } });
+                              }
+                            }}
+                            className={`px-3 py-1.5 text-sm rounded-lg border ${borderClass} ${
+                              newTask.recurrence.maxOccurrences
+                                ? 'bg-blue-600 text-white border-blue-600'
+                                : `${darkMode ? 'bg-gray-700 text-white' : 'bg-white'}`
+                            }`}
+                          >
+                            {t('recurrence.after')}
+                          </button>
+                          {newTask.recurrence.maxOccurrences && (
+                            <div className="flex items-center gap-1">
+                              <input
+                                type="number"
+                                min="1"
+                                max="999"
+                                value={newTask.recurrence.maxOccurrences}
+                                onChange={(e) => {
+                                  const val = parseInt(e.target.value);
+                                  if (val > 0) {
+                                    const { endDate: _e, ...rest } = newTask.recurrence;
+                                    setNewTask({ ...newTask, recurrence: { ...rest, maxOccurrences: val } });
+                                  }
+                                }}
+                                className={`w-16 px-2 py-1 text-sm border ${borderClass} rounded ${darkMode ? 'bg-gray-700 text-white dark-spinner' : 'bg-white'}`}
+                              />
+                              <span className={`text-sm ${textSecondary}`}>{t('recurrence.times')}</span>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                    {/* Row 2: Start, End, Duration (#2249); All Day opens the next row */}
+                    <div>
+                      <label className={`block text-sm ${textSecondary} mb-1`}>{t('common.start')}</label>
+                      <button
+                        type="button"
+                        onClick={() => !newTask.isAllDay && !newTask.keepUnscheduled && setShowTimePicker(true)}
+                        disabled={newTask.isAllDay || newTask.keepUnscheduled}
+                        className={`w-full px-3 py-2 border ${borderClass} rounded-lg text-left ${darkMode ? 'bg-gray-700 text-white' : 'bg-white'} ${newTask.isAllDay || newTask.keepUnscheduled ? 'opacity-50 cursor-not-allowed' : ''}`}
+                      >
+                        {newTask.isAllDay ? t('task.allDay') : formatTime(newTask.startTime)}
+                      </button>
+                    </div>
+                    <div>
+                      <label className={`block text-sm ${textSecondary} mb-1`}>{t('common.end')}</label>
+                      <EndTimeField
+                        startTime={newTask.startTime}
+                        duration={newTask.duration}
+                        onChange={(duration) => setNewTask(prev => ({ ...prev, duration }))}
+                        disabled={newTask.isAllDay || newTask.keepUnscheduled}
+                        formatTime={formatTime} darkMode={darkMode} isTablet={isTablet} use24HourClock={use24HourClock}
+                        className={`w-full px-3 py-2 border ${borderClass} rounded-lg text-left ${darkMode ? 'bg-gray-700 text-white' : 'bg-white'}`}
+                      />
+                    </div>
+                    <div>
+                      <label className={`block text-sm ${textSecondary} mb-1`}>{t('task.duration')}</label>
+                      <DurationField
+                        value={newTask.duration}
+                        onChange={(duration) => setNewTask(prev => ({ ...prev, duration }))}
+                        disabled={newTask.isAllDay || newTask.keepUnscheduled}
+                        className={`w-full px-3 py-2 border ${borderClass} rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 ${darkMode ? 'bg-gray-700 text-white' : 'bg-white'} ${newTask.isAllDay || newTask.keepUnscheduled ? 'opacity-50 cursor-not-allowed' : ''}`}
+                      />
+                    </div>
+                    <div>
+                      <label className={`block text-sm ${textSecondary} mb-1`}>{t('task.allDay')}</label>
+                      <div className={`flex items-center h-10 ${newTask.keepUnscheduled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}`} onClick={() => !newTask.keepUnscheduled && setNewTask(prev => ({ ...prev, isAllDay: !prev.isAllDay }))}>
+                        <div className={`w-5 h-5 rounded flex items-center justify-center border-2 transition-colors ${newTask.isAllDay ? 'bg-blue-600 border-blue-600' : darkMode ? 'border-gray-500' : 'border-stone-300'}`}>
+                          {newTask.isAllDay && <Check size={14} className="text-white" strokeWidth={3} />}
+                        </div>
+                        <span className={`ml-2 text-sm ${textPrimary}`}>{t('task.allDay')}</span>
+                      </div>
+                    </div>
+                    {/* Unscheduled — only shown when a project is selected; a
+                        follow-up's form has the switch at its top instead. */}
+                    {newTask.projectId && !newTask.followUp && (
+                      <div className="col-span-full">
+                        <div
+                          className="flex items-center gap-2 cursor-pointer"
+                          onClick={() => setNewTask(prev => ({ ...prev, keepUnscheduled: !prev.keepUnscheduled }))}
+                        >
+                          <div className={`w-5 h-5 rounded flex items-center justify-center border-2 transition-colors flex-shrink-0 ${newTask.keepUnscheduled ? 'bg-blue-600 border-blue-600' : darkMode ? 'border-gray-500' : 'border-stone-300'}`}>
+                            {newTask.keepUnscheduled && <Check size={14} className="text-white" strokeWidth={3} />}
+                          </div>
+                          <span className={`text-sm ${textPrimary}`}>{t('task.unscheduled')}</span>
+                          <span className={`text-xs ${textSecondary}`}>{t('task.unscheduledHint', { defaultValue: '(add to project card, no date/time)' })}</span>
+                        </div>
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+              {/* Notes & subtasks, behind a button: the task's own, or a new
+                  task's draft saved with it (components/TaskModalNotes.jsx).
+                  The only surface for a Bucket List item's. */}
+              <TaskModalNotes newTask={newTask} setNewTask={setNewTask} editingTask={mobileEditingTask} />
+              {/* When it was created and completed (#2135); editing only. */}
+              {mobileEditingTask && <TaskMetadataLine task={mobileEditingTask} />}
+              <div className="flex gap-2 pt-2">
+                <button
+                  type="submit"
+                  className="flex-1 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700"
+                >
+                  {mobileEditingTask ? t('task.saveChanges') : newTask.openInInbox ? (newTask.projectId ? t('task.addToProject') : t('task.addToInbox')) : newTask.projectId && newTask.keepUnscheduled ? t('task.addToProject') : newTask.projectId ? t('task.addToProjectAndSchedule') : t('task.addToSchedule')}
+                </button>
+                {/* Send-to-Bucket for inbox tasks — parity with the mobile editor */}
+                {mobileEditingTask && mobileEditIsInbox && !mobileEditingTask.bucketId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      sendTaskToBucket(mobileEditingTask.id);
+                      setShowAddTask(false);
+                      setMobileEditingTask(null);
+                      setMobileEditIsInbox(false);
+                    }}
+                    title={t('bucket.sendToBucket')}
+                    className={`px-3 py-2 rounded-lg transition-colors ${darkMode ? 'bg-sky-900/40 text-sky-300 hover:bg-sky-900/60' : 'bg-sky-50 text-sky-700 hover:bg-sky-100'}`}
+                  >
+                    <Telescope size={16} />
+                  </button>
+                )}
+                {mobileEditingTask && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      moveToRecycleBin(mobileEditingTask.id, mobileEditIsInbox);
+                      setShowAddTask(false);
+                      setMobileEditingTask(null);
+                      setMobileEditIsInbox(false);
+                    }}
+                    className="px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700"
+                  >
+                    {t('common.delete')}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => { setShowAddTask(false); setShowNewTaskDeadlinePicker(false); setMobileEditingTask(null); }}
+                  className={`px-4 py-2 ${darkMode ? 'bg-gray-700 hover:bg-gray-600' : 'bg-stone-200 hover:bg-stone-300'} ${textPrimary} rounded-lg transition-colors`}
+                >
+                  {t('common.cancel')}
+                </button>
+              </div>
+              <div className={`text-xs ${textSecondary} text-center`} data-task-form-hint>
+                <kbd className={`px-1.5 py-0.5 ${darkMode ? 'bg-gray-700' : 'bg-stone-200'} rounded`}>Enter</kbd> {mobileEditingTask ? t('common.save') : t('task.addToHint', { target: newTask.openInInbox ? t('task.inbox') : t('task.schedule') })}
+                {' '} • <kbd className={`px-1.5 py-0.5 ${darkMode ? 'bg-gray-700' : 'bg-stone-200'} rounded`}>{submitModifierLabel()}+Enter</kbd> {t('task.fromAnyField')}
+                {' '} • <kbd className={`px-1.5 py-0.5 ${darkMode ? 'bg-gray-700' : 'bg-stone-200'} rounded`}>Esc</kbd> {t('common.cancel')}
+              </div>
+            </div>
+          </form>
+        </div>
+  );
+};
+
+export default DesktopNewTaskModal;

@@ -1,0 +1,311 @@
+name: DayGlance
+
+packages:
+  # RevenueCat 5.90.1 as a prebuilt xcframework. Xcode 27 cannot compile the
+  # source package (purchases-ios#7730, a Swift 6.4 regression on code the
+  # app never calls); the binary's Swift interface links fine. The wrapper
+  # package pins the release URL and checksum; see its Package.swift for the
+  # why, how to bump, and how to return to the source package
+  # (https://github.com/RevenueCat/purchases-ios-spm, minorVersion 5.0.0).
+  RevenueCat:
+    path: Packages/RevenueCatBinary
+  # The Day Dial's geometry, ported from src/utils/dayDial.js and held to the
+  # exported vectors by its own test target (`swift test --package-path
+  # Packages/DayDialGeometry`, which ios.yml runs). Pure Foundation, no UI.
+  DayDialGeometry:
+    path: Packages/DayDialGeometry
+  # Which copy of RevenueCat's customer info a billing status read uses
+  # (SubscriptionBridge.currentCustomerInfo). Dependency-free, tested by its own
+  # target (`swift test --package-path Packages/EntitlementRead`, which ios.yml
+  # runs), and byte-identical to the copies in lastGLANCE and lifeGLANCE.
+  EntitlementRead:
+    path: Packages/EntitlementRead
+
+options:
+  bundleIdPrefix: com.dayglance
+  deploymentTarget:
+    iOS: "16.0"
+  xcodeVersion: "15"
+  defaultConfig: Debug
+  groupSortPosition: top
+  generateEmptyDirectories: true
+
+settings:
+  base:
+    # Injected by scripts/gen-ios-project.sh (run via `npm run ios:generate`) so iOS
+    # versioning matches the macOS app: MARKETING_VERSION comes from package.json
+    # "version" (CFBundleShortVersionString — kept in sync across both apps), and
+    # CURRENT_PROJECT_VERSION is an auto date-based build number (YYYYMMDD.HHMM) that
+    # always increases. A bare `xcodegen generate` leaves these empty — use the script.
+    MARKETING_VERSION: "${DG_MARKETING_VERSION}"
+    CURRENT_PROJECT_VERSION: "${DG_BUILD_NUMBER}"
+    SWIFT_VERSION: "5.9"
+
+targets:
+  DayGlance:
+    type: application
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources:
+      - path: DayGlance
+        excludes:
+          - Resources/web/**
+      # ActivityKit attributes shared with the widget extension (the app
+      # starts/updates the Live Activity; the extension renders it).
+      - path: Shared
+    dependencies:
+      - package: RevenueCat
+        product: RevenueCat
+      - package: EntitlementRead
+        product: EntitlementRead
+      - target: DayGlanceWidget
+        embed: true
+      - target: ShareExtension
+        embed: true
+    entitlements:
+      path: DayGlance/DayGlance.entitlements
+      properties:
+        com.apple.developer.healthkit: true
+        com.apple.developer.usernotifications.time-sensitive: true
+        com.apple.developer.icloud-container-identifiers:
+          - iCloud.com.dayglance
+        com.apple.developer.icloud-services:
+          - CloudDocuments
+        com.apple.developer.ubiquity-kvstore-identifier: $(TeamIdentifierPrefix)com.dayglance
+        com.apple.security.application-groups:
+          - group.com.dayglance.app
+    postBuildScripts:
+      - name: Copy Web Assets
+        script: |
+          set -e
+          SRC="${SRCROOT}/DayGlance/Resources/web"
+          DST="${CODESIGNING_FOLDER_PATH}/web"
+          if [ -d "$SRC" ] && [ -f "$SRC/index.html" ]; then
+              rm -rf "$DST"
+              cp -R "$SRC" "$DST"
+              echo "Copied web assets to ${DST}"
+          elif [ "$CONFIGURATION" = "Release" ]; then
+              echo "error: Web assets not found at ${SRC} (or index.html missing). A Release archive without them ships a blank app. Run: npm run build:ios from the repo root." >&2
+              exit 1
+          else
+              echo "warning: Web assets not found at ${SRC}. Run: npm run build:ios from the repo root."
+          fi
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.dayglance
+        INFOPLIST_FILE: DayGlance/Info.plist
+        TARGETED_DEVICE_FAMILY: "1,2"
+        CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: "CTZ7352A3G"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    info:
+      path: DayGlance/Info.plist
+      properties:
+        CFBundleDisplayName: dayGLANCE
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        # Day-summary Live Activity (Dynamic Island + lock screen).
+        NSSupportsLiveActivities: true
+        UILaunchScreen:
+          UIColorName: "LaunchBackground"
+          UIImageName: "LaunchImage"
+          UIImageRespectsSafeAreaInsets: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        "UISupportedInterfaceOrientations~ipad":
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UIRequiresFullScreen: false
+        UIStatusBarStyle: UIStatusBarStyleDefault
+        # View-controller-based so SwiftUI's .statusBarHidden works (Day Dial
+        # immersive mode). The theme-driven status bar text colour still works:
+        # the hosting controller reports .default, which resolves from the
+        # window's overridden user interface style (see StatusBarBridge).
+        UIViewControllerBasedStatusBarAppearance: true
+        # Export compliance: false because the app's encryption uses only standard,
+        # internationally-recognized algorithms (AES-256-GCM, PBKDF2-SHA-256,
+        # HMAC-SHA-256) for end-to-end cloud sync/backup (@glance-apps/sync) in a
+        # mass-market app, which qualifies for the EAR exemption. This makes App
+        # Store Connect skip the export-compliance prompt on every build. Keep this
+        # here (not just in the generated Info.plist) so xcodegen can't strip it.
+        # Separately, file the annual BIS self-classification report.
+        ITSAppUsesNonExemptEncryption: false
+        NSHealthShareUsageDescription: "dayGLANCE reads your step count and sleep data to show your daily activity and recovery on the home screen."
+        NSHealthUpdateUsageDescription: "dayGLANCE only reads your step count and sleep data. It never writes data to Apple Health; this notice is required because the app links Health APIs."
+        NSCalendarsUsageDescription: "dayGLANCE reads your calendars to show upcoming events on the home screen."
+        NSCalendarsFullAccessUsageDescription: "dayGLANCE reads your calendars to show upcoming events on the home screen and can create calendar events from your tasks."
+        NSCalendarsWriteOnlyAccessUsageDescription: "dayGLANCE can create calendar events from your tasks."
+        NSMicrophoneUsageDescription: "dayGLANCE uses the microphone to record voice input for creating tasks."
+        NSSpeechRecognitionUsageDescription: "dayGLANCE uses Apple speech recognition to turn your voice input into tasks."
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+        UIBackgroundModes:
+          - fetch
+        BGTaskSchedulerPermittedIdentifiers:
+          - com.dayglance.widgetrefresh
+        CFBundleURLTypes:
+          - CFBundleURLName: com.dayglance
+            CFBundleURLSchemes:
+              - dayglance
+        NSUserActivityTypes:
+          - NSUserActivityTypeBrowsingWeb
+          - com.apple.corespotlightitem
+        UIApplicationShortcutItems:
+          - UIApplicationShortcutItemType: com.dayglance.newScheduledTask
+            UIApplicationShortcutItemTitle: New Scheduled Task
+            UIApplicationShortcutItemSubtitle: Add to today's schedule
+            UIApplicationShortcutItemIconType: UIApplicationShortcutIconTypeAdd
+          - UIApplicationShortcutItemType: com.dayglance.newInboxTask
+            UIApplicationShortcutItemTitle: New Inbox Task
+            UIApplicationShortcutItemSubtitle: Capture quickly
+            UIApplicationShortcutItemIconType: UIApplicationShortcutIconTypeAdd
+          - UIApplicationShortcutItemType: com.dayglance.startFocus
+            UIApplicationShortcutItemTitle: Start Focus
+            UIApplicationShortcutItemSubtitle: Focus on next task
+            UIApplicationShortcutItemIconType: UIApplicationShortcutIconTypePlay
+          - UIApplicationShortcutItemType: com.dayglance.voiceInput
+            UIApplicationShortcutItemTitle: Voice Input
+            UIApplicationShortcutItemSubtitle: Capture tasks by voice
+            UIApplicationShortcutItemIconType: UIApplicationShortcutIconTypeAudio
+
+  DayGlanceWidget:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: DayGlanceWidget
+      - path: Shared
+    dependencies:
+      - package: DayDialGeometry
+        product: DayDialGeometry
+    entitlements:
+      path: DayGlanceWidget/DayGlanceWidget.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.dayglance.app
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.dayglance.widget
+        INFOPLIST_FILE: DayGlanceWidget/Info.plist
+        CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: "CTZ7352A3G"
+        SWIFT_VERSION: "5.9"
+        # Extra Swift compilation conditions, injected by scripts/gen-ios-project.sh
+        # from DG_WIDGET_FLAGS (empty by default). DIAL_PREVIEW registers the
+        # Day Dial preview widget, which draws the face and hub from a fixture
+        # day chosen per instance (DayGlanceWidget/Dial/DialPreviewWidget.swift):
+        # for eyeballing a scenario and for App Store screenshots. Never set
+        # for a release build.
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) ${DG_WIDGET_FLAGS}"
+    info:
+      path: DayGlanceWidget/Info.plist
+      properties:
+        CFBundleDisplayName: DayGlance
+        # Must match the app's version (App Store rejects mismatched embedded extensions).
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        # Lora 500 for the Day Dial's date row (DialHubView). Bundled because a
+        # widget process cannot reach Google Fonts; SIL OFL, licence alongside
+        # the file in DayGlanceWidget/Fonts/. Registered here, not in the app:
+        # the extension is its own process with its own font registry.
+        UIAppFonts:
+          - Lora-Medium.ttf
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+
+  # The widget extension's own unit tests. An app extension cannot host a
+  # test bundle, so the files under test are compiled INTO the bundle (the
+  # decoder, day resolution, the face mapping and the face view — everything
+  # between the stored bytes and the rendered PNG), on the simulator with no
+  # host app. `xcodebuild test -scheme DayGlanceWidgetTests` runs them; ios.yml
+  # does on every push. The fixture is the live-shaped snapshot that
+  # `npm run ios:vectors` writes from the real JS producers.
+  DayGlanceWidgetTests:
+    type: bundle.unit-test
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: DayGlanceWidgetTests
+      - path: DayGlanceWidget/WidgetModels.swift
+      - path: DayGlanceWidget/WidgetFreshness.swift
+      - path: DayGlanceWidget/ColorExtension.swift
+      - path: DayGlanceWidget/WidgetAgendaRow.swift
+      - path: DayGlanceWidget/Dial/DialFaceInput.swift
+      - path: DayGlanceWidget/Dial/DialFaceView.swift
+      - path: DayGlanceWidget/Dial/DialFaceCache.swift
+      - path: DayGlanceWidget/Dial/DialHubView.swift
+      - path: DayGlanceWidget/Dial/DialCardsColumn.swift
+      - path: DayGlanceWidget/Month/MonthGridModel.swift
+      - path: DayGlanceWidget/Month/MonthGridWidget.swift
+      - path: DayGlanceWidget/Month/MonthGridExtraLarge.swift
+      - path: DayGlanceWidget/Month/MonthDaySelection.swift
+      - path: DayGlanceWidget/Month/MonthWidgetIntents.swift
+      - path: TestFixtures/widgetSnapshot.live.json
+        buildPhase: resources
+    dependencies:
+      - package: DayDialGeometry
+        product: DayDialGeometry
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.dayglance.widget.tests
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: "5.9"
+
+  ShareExtension:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources:
+      - path: ShareExtension
+    entitlements:
+      path: ShareExtension/ShareExtension.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.dayglance.app
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.dayglance.share
+        INFOPLIST_FILE: ShareExtension/Info.plist
+        CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: "CTZ7352A3G"
+        SWIFT_VERSION: "5.9"
+    info:
+      path: ShareExtension/Info.plist
+      properties:
+        CFBundleDisplayName: DayGlance Share
+        # Must match the app's version (App Store rejects mismatched embedded extensions).
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
+          NSExtensionAttributes:
+            NSExtensionActivationRule:
+              NSExtensionActivationSupportsText: true
+              NSExtensionActivationSupportsWebURLWithMaxCount: 1
+
+schemes:
+  DayGlance:
+    build:
+      targets:
+        DayGlance: all
+    run:
+      config: Debug
+    test:
+      config: Debug
+    profile:
+      config: Release
+    analyze:
+      config: Debug
+    archive:
+      config: Release
+  DayGlanceWidgetTests:
+    build:
+      targets:
+        DayGlanceWidgetTests: all
+    test:
+      config: Debug
+      targets:
+        - DayGlanceWidgetTests

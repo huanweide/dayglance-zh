@@ -1,0 +1,249 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* dayGLANCE wordmark — self-hosted Lora (SIL OFL), latin subset only.
+   500 normal for "day", 700 italic for "GLANCE". */
+@font-face {
+  font-family: 'Lora';
+  font-style: normal;
+  font-weight: 500;
+  font-display: optional;
+  src: url('/fonts/lora-500-normal-latin.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Lora';
+  font-style: italic;
+  font-weight: 700;
+  font-display: optional;
+  src: url('/fonts/lora-700-italic-latin.woff2') format('woff2');
+}
+
+:root {
+  --header-row-h: 46px;
+}
+
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen',
+    'Ubuntu', 'Cantarell', 'Fira Sans', 'Droid Sans', 'Helvetica Neue',
+    sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overscroll-behavior: contain;
+}
+
+#root {
+  width: 100%;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+}
+
+/* Custom scrollbar styling */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #f1f1f1;
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #c1c1c1;
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #a1a1a1;
+}
+
+/* Dark mode scrollbar */
+.dark-scrollbar::-webkit-scrollbar-track {
+  background: #374151;
+}
+
+.dark-scrollbar::-webkit-scrollbar-thumb {
+  background: #6b7280;
+}
+
+.dark-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: #9ca3af;
+}
+
+/* Firefox scrollbar */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #c1c1c1 #f1f1f1;
+}
+
+.dark-scrollbar {
+  scrollbar-color: #6b7280 #374151;
+}
+
+/* Dark mode number input spinners */
+.dark-spinner {
+  color-scheme: dark;
+}
+
+/* Focus-visible ring for keyboard navigation accessibility.
+   Suppressed when the user last interacted with a pointer (mouse/touch)
+   so that clicking then pressing Escape doesn't leave a visible ring.
+   The .using-pointer class is removed when Tab is pressed. */
+body:not(.using-pointer) button:focus-visible,
+body:not(.using-pointer) [role="button"]:focus-visible,
+body:not(.using-pointer) a:focus-visible,
+body:not(.using-pointer) input:focus-visible,
+body:not(.using-pointer) select:focus-visible,
+body:not(.using-pointer) textarea:focus-visible {
+  outline: 2px solid #3b82f6;
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.dark body:not(.using-pointer) button:focus-visible,
+.dark body:not(.using-pointer) [role="button"]:focus-visible,
+.dark body:not(.using-pointer) a:focus-visible,
+.dark body:not(.using-pointer) input:focus-visible,
+.dark body:not(.using-pointer) select:focus-visible,
+.dark body:not(.using-pointer) textarea:focus-visible {
+  outline-color: #60a5fa;
+}
+
+/* Suppress browser default focus ring after pointer interaction */
+body.using-pointer button:focus-visible,
+body.using-pointer [role="button"]:focus-visible,
+body.using-pointer a:focus-visible {
+  outline: none;
+}
+
+/* Hide scrollbar on review carousel and goal dashboard carousel */
+.review-carousel::-webkit-scrollbar { display: none; }
+.goal-carousel::-webkit-scrollbar { display: none; }
+
+/* Dark mode scrollbar — applied when html.dark is active */
+.dark ::-webkit-scrollbar-track { background: #1f2937; }
+.dark ::-webkit-scrollbar-thumb { background: #4b5563; }
+.dark ::-webkit-scrollbar-thumb:hover { background: #6b7280; }
+.dark * { scrollbar-color: #4b5563 #1f2937; }
+
+/* App shell — locks body to visible viewport so only inner panes scroll */
+.app-shell {
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+}
+
+/* Mobile timeline flex layout — prevents body scroll & gap above tab bar */
+.mobile-timeline-layout {
+  display: flex;
+  flex-direction: column;
+  height: calc(100vh - 3.5rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  height: calc(100dvh - 3.5rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  overflow: hidden;
+}
+
+/* Prevent scroll chaining on all scrollable areas inside the mobile layout */
+.mobile-timeline-layout .overflow-y-auto,
+.mobile-timeline-layout .overflow-y-scroll {
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Mobile tab switch animation */
+@keyframes mobile-tab-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.mobile-tab-fade-in {
+  animation: mobile-tab-fade-in 120ms ease-out;
+}
+
+/* Prevent iOS text selection and magnifier on touch drag/resize handles */
+[data-drag-handle] {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* Broader iOS touch selection prevention for task elements on touch devices */
+@media (pointer: coarse) {
+  [data-drag-handle],
+  [data-drag-handle] ~ * {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+}
+
+/* Drag surfaces (task rows, project-card headers): on touch devices disable
+   text selection AND the iOS long-press callout/magnifier across the WHOLE
+   surface — not just the tiny grip — so a touch that slightly misses the
+   handle never selects nearby text. select-none alone only sets user-select;
+   iOS also needs -webkit-touch-callout: none to suppress the magnifier.
+   Scoped to coarse pointers so desktop selection is untouched; on Android this
+   only reinforces the no-selection behaviour it already had (the drag JS is
+   unchanged on every platform). Real text-entry fields keep selection. */
+@media (pointer: coarse) {
+  .dnd-no-select,
+  .dnd-no-select * {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+  .dnd-no-select input,
+  .dnd-no-select textarea,
+  .dnd-no-select [contenteditable="true"] {
+    -webkit-user-select: text;
+    user-select: text;
+  }
+}
+
+/* Current task ring pulse animation */
+@keyframes current-task-ring {
+  0%   { box-shadow: 0 0 0 0 rgba(251, 191, 36, 0.7); }
+  70%  { box-shadow: 0 0 0 6px rgba(251, 191, 36, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(251, 191, 36, 0); }
+}
+.current-task-pulse {
+  animation: current-task-ring 2s ease-out infinite;
+  outline: 2px solid rgba(251, 191, 36, 0.8);
+  outline-offset: 1px;
+  border-radius: 0.5rem;
+}
+
+/* Settings search: the section a result opened, marked for a moment. */
+@keyframes settings-found {
+  from { box-shadow: 0 0 0 3px rgb(59 130 246 / 0.6); }
+  to { box-shadow: 0 0 0 3px rgb(59 130 246 / 0); }
+}
+[data-settings-found] {
+  border-radius: 0.75rem;
+  animation: settings-found 1.6s ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-settings-found] { animation: none; }
+}
+
+/* 计划/复盘点亮时的脉冲（只动 transform，尊重减少动效偏好） */
+@keyframes mark-lit-pop {
+  0% { transform: scale(1); }
+  35% { transform: scale(1.9); }
+  100% { transform: scale(1); }
+}
+.mark-lit-pop { animation: mark-lit-pop 0.55s ease-out; transform-origin: center; }
+@media (prefers-reduced-motion: reduce) {
+  .mark-lit-pop { animation: none; }
+}
