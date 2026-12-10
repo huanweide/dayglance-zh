@@ -148,9 +148,9 @@ export default defineConfig({
         maximumFileSizeToCacheInBytes: PRECACHE_MAX_BYTES,
       },
       manifest: {
-        name: 'dayGLANCE',
-        short_name: 'dayGLANCE',
-        description: 'A beautiful time-blocking day planner with task management',
+        name: '日历计划',
+        short_name: '日历计划',
+        description: '日历 + 计划 + 复盘：跨日长期计划连续条，每日计划与复盘写在当天面板',
         theme_color: '#ffffff',
         background_color: '#ffffff',
         display: 'standalone',

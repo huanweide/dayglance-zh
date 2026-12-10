@@ -477,6 +477,7 @@ export const GoalForm = ({ initial, childProjects = [], onSave, onCancel, onDele
  * the checkbox is; without a stream the button is disabled and says why.
  */
 const NoteLinkRow = ({ kind = 'project', id }) => {
+  const { t } = useTranslation();
   const { darkMode, borderClass, textPrimary, textSecondary } = useDayPlannerCtx();
   const { projects, goals } = useFeaturesCtx();
   const { obsidianConfig, linkProjectNote, unlinkProjectNote, openInObsidian, createProjectNote, bridgeHeartbeatRef } = useSyncCtx();
@@ -490,7 +491,7 @@ const NoteLinkRow = ({ kind = 'project', id }) => {
   const create = () => {
     setError('');
     if (createProjectNote?.(kind, project.id, noteCreateFields(kind, project))) setCreating(true);
-    else setError('Could not ask the bridge plugin to create the note. Check that the vault is paired and the plugin is running.');
+    else setError(t('goals.createNoteBridgeError', '无法让桥接插件创建笔记：请确认仓库已配对且插件正在运行。'));
   };
   if (!project || (!obsidianConfig?.enabled && !link)) return null;
   const inputCls = `px-3 py-2 text-sm rounded-lg border ${borderClass} focus:outline-none focus:ring-2 focus:ring-blue-500 ${
@@ -500,22 +501,22 @@ const NoteLinkRow = ({ kind = 'project', id }) => {
   const submit = () => {
     setError('');
     if (!linkProjectNote?.(kind, project.id, path)) {
-      setError('Could not link. Enter the vault path of an existing note, with the Obsidian vault enabled in Settings.');
+      setError(t('goals.linkNoteError', '关联失败：请填写已存在笔记的仓库路径，并在设置中启用 Obsidian 仓库。'));
     }
   };
   return (
     <div className="flex flex-col gap-1">
-      <label className={`text-xs font-medium ${textSecondary}`}>Obsidian note</label>
+      <label className={`text-xs font-medium ${textSecondary}`}>{t('goals.obsidianNote', 'Obsidian 笔记')}</label>
       {link && !link.missing ? (
         <>
           <div className="flex items-center gap-2 text-sm">
             <span className={`${textPrimary} truncate flex-1 min-w-0`} title={link.path}>{link.name}</span>
-            <button type="button" className={btnCls} onClick={() => openInObsidian?.(link.name)}>Open</button>
-            <button type="button" className={btnCls} onClick={() => unlinkProjectNote?.(kind, project.id)}>Unlink</button>
+            <button type="button" className={btnCls} onClick={() => openInObsidian?.(link.name)}>{t('common.open', '打开')}</button>
+            <button type="button" className={btnCls} onClick={() => unlinkProjectNote?.(kind, project.id)}>{t('goals.unlinkNote', '解除关联')}</button>
           </div>
           {link.pending && (
             <div data-note-link-pending className={`text-[11px] ${textSecondary}`}>
-              Linked here. The dayGLANCE bridge plugin writes the link into the note once it is paired; until then, renaming the note in Obsidian breaks it.
+              {t('goals.noteLinkPending', '已在此关联。桥接插件配对后会把链接写入笔记；在那之前，在 Obsidian 里重命名笔记会导致链接失效。')}
             </div>
           )}
         </>
@@ -523,7 +524,7 @@ const NoteLinkRow = ({ kind = 'project', id }) => {
         <>
           {link?.missing && (
             <div className="text-xs text-amber-600 dark:text-amber-400">
-              The linked note is missing from the vault ({link.name}). Relink it, or unlink it.
+              {t('goals.noteLinkMissing', '关联的笔记不在仓库中（{{name}}）。请重新关联或解除关联。', { name: link.name })}
             </div>
           )}
           <div className="flex items-center gap-2">
@@ -534,9 +535,9 @@ const NoteLinkRow = ({ kind = 'project', id }) => {
               placeholder="Projects/House"
               className={`${inputCls} flex-1 min-w-0`}
             />
-            <button type="button" className={btnCls} onClick={submit}>{link?.missing ? 'Relink' : 'Link'}</button>
+            <button type="button" className={btnCls} onClick={submit}>{link?.missing ? t('goals.relinkNote', '重新关联') : t('goals.linkNote', '关联笔记')}</button>
             {link?.missing && (
-              <button type="button" className={btnCls} onClick={() => unlinkProjectNote?.(kind, project.id)}>Unlink</button>
+              <button type="button" className={btnCls} onClick={() => unlinkProjectNote?.(kind, project.id)}>{t('goals.unlinkNote', '解除关联')}</button>
             )}
             {canCreate && !creating && (
               <button
@@ -545,19 +546,20 @@ const NoteLinkRow = ({ kind = 'project', id }) => {
                 disabled={!pluginInUse}
                 onClick={create}
                 data-create-note-existing={pluginInUse ? 'available' : 'needs-plugin'}
-                title={pluginInUse ? "Create the note where the bridge plugin's layout puts it" : 'Needs the dayGLANCE bridge plugin paired with this vault'}
+                title={pluginInUse ? t('goals.createNoteHint', '按桥接插件的目录结构创建笔记') : t('goals.createNoteNeedsPlugin', '需要先把 dayGLANCE 桥接插件与仓库配对')}
               >
-                Create in Obsidian
+                {t('goals.createNoteInObsidian', '在 Obsidian 中创建')}
               </button>
             )}
           </div>
           {creating ? (
             <div data-create-note-existing="queued" className={`text-[11px] ${textSecondary}`}>
-              Creating the note in Obsidian. The link appears here once the bridge plugin has applied it; any notes in the box above move into the note.
+              {t('goals.createNoteQueued', '正在 Obsidian 中创建笔记。桥接插件应用后链接会出现在这里；上方输入框里的内容会移入该笔记。')}
             </div>
           ) : (
             <div className={`text-[11px] ${textSecondary}`}>
-              Vault path of an existing note, or type its [[wikilink]] into the title above. With the dayGLANCE bridge plugin paired, the link is written into the note{canCreate ? ', and Create in Obsidian makes a new note where the plugin\'s layout puts it' : ''}.
+              {t('goals.noteLinkHelp', '填写已存在笔记的仓库路径，或在上方标题里输入 [[wikilink]]。与 dayGLANCE 桥接插件配对后，链接会写入笔记。')}
+              {canCreate ? t('goals.noteLinkCreateHelp', '也可以点「在 Obsidian 中创建」，按插件目录结构新建一条。') : ''}
             </div>
           )}
           {error && <div className="text-xs text-red-500">{error}</div>}

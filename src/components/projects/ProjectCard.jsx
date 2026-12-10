@@ -888,9 +888,10 @@ const ProjectCard = forwardRef(({ project, onEditClick, compact, dragHandleProps
           onClick={() => setPlannerProjectId(project.id)}
           className={`flex items-center justify-center gap-1.5 text-[11px] font-semibold tracking-widest uppercase rounded-lg px-2 py-1.5 border ${borderClass} ${hoverBg} transition-colors w-full`}
           style={{ color: projectHex }}
+          title={t('goals.openPlanner', '打开计划面板')}
         >
           <LayoutDashboard size={12} />
-          Planner
+          {t('goals.projectPlanner', '计划面板')}
         </button>
         {/* 在日历查看：跳到清晰月历并定位到该项目的起始/截止日 */}
         <button

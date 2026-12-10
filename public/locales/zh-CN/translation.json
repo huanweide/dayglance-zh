@@ -180,8 +180,8 @@
     "errorNetwork": "网络错误。请检查连接后重试。",
     "errorProductNotFound": "未找到该产品，请稍后重试。",
     "errorPurchase": "购买时出现问题，请重试。",
-    "purchasePendingApproval": "Your purchase is waiting for approval. dayGLANCE will unlock on its own as soon as it is approved.",
-    "purchaseUnconfirmed": "Your purchase went through and is still being confirmed. dayGLANCE will unlock on its own as soon as it is. If it hasn't within a few minutes, email support@glance-apps.com.",
+    "purchasePendingApproval": "购买正在等待审核。审核通过后 dayGLANCE 会自动解锁。",
+    "purchaseUnconfirmed": "购买已完成，仍在确认中。确认后 dayGLANCE 会自动解锁；如果几分钟后仍未解锁，请发邮件至 support@glance-apps.com。",
     "errorSubscriptionUnavailable": "此订阅目前不可用，请稍后重试。",
     "everyPlanUnlocks": "任一方案均可解锁完整应用",
     "featureCloudSync": "通过你自己的云服务跨设备同步",
@@ -313,7 +313,8 @@
     "undone": "已撤销",
     "redone": "已重做",
     "undoFailed": "无法撤销",
-    "redoFailed": "无法重做"
+    "redoFailed": "无法重做",
+    "open": "打开"
   },
   "errorBoundary": {
     "title": "出了点问题",
@@ -1051,7 +1052,9 @@
     "continuesFrom": "自{{day}}",
     "continuesFromLabel": "{{title}}，从{{day}}延续",
     "cardSubtasksMore_other": "还有 {{count}} 项",
-    "cardSubtasksCount_other": "{{count}} 个子任务"
+    "cardSubtasksCount_other": "{{count}} 个子任务",
+    "cardSubtasksMore_one": "还有 {{count}} 项",
+    "cardSubtasksCount_one": "{{count}} 个子任务"
   },
   "recurrence": {
     "ordinal_ordinal_one": "{{count}}",
@@ -1534,7 +1537,10 @@
     "projectionWarningFull": "本地存储已使用超过 80%。请在设置中打开“存储空间明细”，查看占用情况。",
     "projectionDays_other": "按当前速度，本地存储大约 {{count}} 天后用满。",
     "projectionMonths_other": "按当前速度，本地存储大约 {{count}} 个月后用满。",
-    "projectionWarningSoon_other": "本地存储即将用满：按当前速度，大约 {{count}} 天后用满。请在设置中打开“存储空间明细”，查看占用情况。"
+    "projectionWarningSoon_other": "本地存储即将用满：按当前速度，大约 {{count}} 天后用满。请在设置中打开“存储空间明细”，查看占用情况。",
+    "projectionDays_one": "按当前速度，本地存储大约 {{count}} 天后用满。",
+    "projectionMonths_one": "按当前速度，本地存储大约 {{count}} 个月后用满。",
+    "projectionWarningSoon_one": "本地存储即将用满：按当前速度，大约 {{count}} 天后用满。请在设置中打开“存储空间明细”，查看占用情况。"
   },
   "weeklyReview": {
     "tasksDone": "已完成任务",
@@ -2145,7 +2151,24 @@
     "onHold": "已暂停",
     "noOnHoldProjects": "没有已暂停的项目",
     "orderByDeadlineLabel": "按截止日期排列任务",
-    "orderByDeadlineHint": "有截止日期的未排程任务排在前面，最近的在最上；其余任务保持你拖动的顺序。"
+    "orderByDeadlineHint": "有截止日期的未排程任务排在前面，最近的在最上；其余任务保持你拖动的顺序。",
+    "projectPlanner": "计划面板",
+    "openPlanner": "打开计划面板",
+    "obsidianNote": "Obsidian 笔记",
+    "unlinkNote": "解除关联",
+    "relinkNote": "重新关联",
+    "linkNote": "关联笔记",
+    "createNoteBridgeError": "无法让桥接插件创建笔记：请确认仓库已配对且插件正在运行。",
+    "linkNoteError": "关联失败：请填写已存在笔记的仓库路径，并在设置中启用 Obsidian 仓库。",
+    "noteLinkPending": "已在此关联。桥接插件配对后会把链接写入笔记；在那之前，在 Obsidian 里重命名笔记会导致链接失效。",
+    "noteLinkMissing": "关联的笔记不在仓库中（{{name}}）。请重新关联或解除关联。",
+    "createNoteHint": "按桥接插件的目录结构创建笔记",
+    "createNoteNeedsPlugin": "需要先把 dayGLANCE 桥接插件与仓库配对",
+    "createNoteInObsidian": "在 Obsidian 中创建",
+    "createNoteQueued": "正在 Obsidian 中创建笔记。桥接插件应用后链接会出现在这里；上方输入框里的内容会移入该笔记。",
+    "noteLinkHelp": "填写已存在笔记的仓库路径，或在上方标题里输入 [[wikilink]]。与 dayGLANCE 桥接插件配对后，链接会写入笔记。",
+    "noteLinkCreateHelp": "也可以点「在 Obsidian 中创建」，按插件目录结构新建一条。",
+    "allCompletedHidden_one": "这里的 {{count}} 个目标都已完成。"
   },
   "colors": {
     "gray": "灰色",
@@ -3031,7 +3054,9 @@
     "hideGroup": "隐藏“{{name}}”中的全部项目",
     "showGroup": "显示“{{name}}”中的全部项目",
     "hidden_other": "已隐藏 {{count}} 项",
-    "hiddenHint_other": "筛选日历：所显示的日期中有 {{count}} 个任务已隐藏"
+    "hiddenHint_other": "筛选日历：所显示的日期中有 {{count}} 个任务已隐藏",
+    "hidden_one": "已隐藏 {{count}} 项",
+    "hiddenHint_one": "筛选日历：所显示的日期中有 {{count}} 个任务已隐藏"
   },
   "brainDump": {
     "title": "清空大脑",

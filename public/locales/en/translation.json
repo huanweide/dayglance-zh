@@ -313,7 +313,8 @@
     "undone": "Undone",
     "redone": "Redone",
     "undoFailed": "Could not undo",
-    "redoFailed": "Could not redo"
+    "redoFailed": "Could not redo",
+    "open": "Open"
   },
   "errorBoundary": {
     "title": "Something went wrong",
@@ -2151,7 +2152,23 @@
     "onHold": "On hold",
     "noOnHoldProjects": "No projects on hold",
     "orderByDeadlineLabel": "Order tasks by deadline",
-    "orderByDeadlineHint": "Unscheduled tasks with a deadline come first, soonest first. The rest stay in the order you drag them into."
+    "orderByDeadlineHint": "Unscheduled tasks with a deadline come first, soonest first. The rest stay in the order you drag them into.",
+    "projectPlanner": "Planner",
+    "openPlanner": "Open planner",
+    "obsidianNote": "Obsidian note",
+    "unlinkNote": "Unlink",
+    "relinkNote": "Relink",
+    "linkNote": "Link",
+    "createNoteBridgeError": "Could not ask the bridge plugin to create the note. Check that the vault is paired and the plugin is running.",
+    "linkNoteError": "Could not link. Enter the vault path of an existing note, with the Obsidian vault enabled in Settings.",
+    "noteLinkPending": "Linked here. The dayGLANCE bridge plugin writes the link into the note once it is paired; until then, renaming the note in Obsidian breaks it.",
+    "noteLinkMissing": "The linked note is missing from the vault ({{name}}). Relink it, or unlink it.",
+    "createNoteHint": "Create the note where the bridge plugin's layout puts it",
+    "createNoteNeedsPlugin": "Needs the dayGLANCE bridge plugin paired with this vault",
+    "createNoteInObsidian": "Create in Obsidian",
+    "createNoteQueued": "Creating the note in Obsidian. The link appears here once the bridge plugin has applied it; any notes in the box above move into the note.",
+    "noteLinkHelp": "Vault path of an existing note, or type its [[wikilink]] into the title above. With the dayGLANCE bridge plugin paired, the link is written into the note.",
+    "noteLinkCreateHelp": "Create in Obsidian makes a new note where the plugin's layout puts it."
   },
   "colors": {
     "gray": "Gray",
