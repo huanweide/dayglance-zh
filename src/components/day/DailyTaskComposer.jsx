@@ -5,6 +5,7 @@ import { DAILY_PRIORITIES, DEFAULT_DAILY_PRIORITY, dailyPriorityMeta } from '../
 /**
  * 内联快速录入：名称 + 高/中/低三档，不打开弹窗。
  * variant="cell" 嵌在月历格内；variant="panel" 嵌在 Today 面板里。
+ * 优先级始终以红／黄／绿小圆点标识；窄格只留圆点，完整名称由 aria-label 提供。
  */
 export default function DailyTaskComposer({ dateStr, onCreate, variant = 'cell', onCancel, autoFocus: autoFocusProp }) {
   const compact = variant === 'cell';
@@ -53,10 +54,12 @@ export default function DailyTaskComposer({ dateStr, onCreate, variant = 'cell',
       onClick={(event) => event.stopPropagation()}
       onDoubleClick={(event) => event.stopPropagation()}
       onKeyDown={handleKeyDown}
-      className={`rounded-lg border border-stone-200/90 bg-stone-50/90 shadow-sm dark:border-gray-600/80 dark:bg-gray-900/70 ${compact ? 'mt-1 p-1' : 'p-2.5'}`}
+      className={`border ${compact
+        ? 'mt-1.5 rounded-lg border-stone-200/80 bg-stone-50 p-1 dark:border-gray-600/70 dark:bg-gray-900'
+        : 'rounded-xl border-stone-200/80 bg-stone-50/80 p-2 dark:border-gray-700/70 dark:bg-gray-900/35'}`}
     >
       <label htmlFor={inputId} className="sr-only">任务名称</label>
-      <div className={`flex items-center rounded-md border bg-white transition focus-within:border-blue-500 focus-within:ring-2 focus-within:ring-blue-500/30 dark:bg-gray-800 ${compact ? 'border-stone-200/80 dark:border-gray-600' : 'border-stone-200 dark:border-gray-600'}`}>
+      <div className={`flex items-center rounded-lg border border-stone-200/90 bg-white shadow-[0_1px_2px_rgba(28,25,23,0.03)] transition focus-within:border-blue-500 focus-within:ring-2 focus-within:ring-blue-500/25 dark:border-gray-700 dark:bg-gray-800 ${compact ? 'rounded-md' : ''}`}>
         <input
           id={inputId}
           ref={inputRef}
@@ -68,11 +71,11 @@ export default function DailyTaskComposer({ dateStr, onCreate, variant = 'cell',
           maxLength={120}
           placeholder={compact ? '＋ 任务…' : '写下今天要做的一件事…'}
           data-daily-task-title
-          className={`min-w-0 flex-1 bg-transparent text-stone-800 outline-none placeholder:text-stone-400 dark:text-gray-100 dark:placeholder:text-gray-500 ${compact ? 'h-7 px-1.5 text-[11px] sm:h-6 sm:text-[10px]' : 'h-10 px-3 text-sm'}`}
+          className={`min-w-0 flex-1 bg-transparent text-stone-800 outline-none placeholder:text-stone-500 dark:text-gray-100 dark:placeholder:text-gray-400 ${compact ? 'h-7 px-1.5 text-[11px] sm:h-6 sm:px-1.5 sm:text-[10px]' : 'h-10 px-3 text-[13px]'}`}
         />
       </div>
-      <div className={compact ? 'mt-1.5 flex flex-wrap items-center gap-1 sm:mt-1 sm:flex-nowrap' : 'mt-2 flex items-center gap-1'}>
-        <div role="group" aria-label={`任务优先级 · ${dateStr}`} className={compact ? 'flex min-w-0 w-full items-center gap-0.5 sm:w-auto sm:flex-1 sm:gap-1' : 'flex min-w-0 flex-1 items-center gap-1'}>
+      <div className={compact ? 'mt-1 flex flex-wrap items-center gap-1 sm:mt-1.5 sm:flex-nowrap sm:gap-1.5' : 'mt-2 flex items-center gap-1.5'}>
+        <div role="group" aria-label={`任务优先级 · ${dateStr}`} className={`flex min-w-0 items-center gap-0.5 rounded-lg bg-stone-200/45 p-0.5 dark:bg-gray-800/80 ${compact ? 'w-full sm:w-auto sm:flex-1' : 'flex-1'}`}>
           {DAILY_PRIORITIES.map((entry) => {
             const active = priority === entry.value;
             return (
@@ -88,10 +91,10 @@ export default function DailyTaskComposer({ dateStr, onCreate, variant = 'cell',
                   setPriority(entry.value);
                   inputRef.current?.focus();
                 }}
-                className={`flex min-w-0 flex-1 items-center justify-center gap-1 rounded-md border font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${compact ? 'h-7 px-0.5 text-[11px] sm:h-6 sm:text-[10px]' : 'h-8 px-1.5 text-xs'} ${active ? entry.badgeClass + ' shadow-sm' : 'border-stone-200/80 text-stone-500 hover:bg-stone-200/70 dark:border-gray-600 dark:text-gray-300 dark:hover:bg-gray-700/70'}`}
+                className={`flex min-w-0 flex-1 items-center justify-center gap-1 rounded-md font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/70 ${compact ? 'h-7 px-0 text-[10px] sm:h-6 sm:px-1 sm:text-[10px]' : 'h-8 px-1.5 text-[11px]'} ${active ? 'bg-white font-semibold text-stone-800 shadow-sm ring-1 ring-stone-200/70 dark:bg-gray-700 dark:text-gray-100 dark:ring-gray-600' : 'text-stone-500 hover:bg-white/60 hover:text-stone-800 dark:text-gray-400 dark:hover:bg-gray-700/50 dark:hover:text-gray-200'}`}
               >
-                <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${compact ? 'hidden sm:block' : ''} ${entry.dotClass}`} />
-                <span>{entry.label}</span>
+                <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${entry.dotClass} ${active ? '' : 'opacity-75'}`} />
+                <span className={compact ? 'hidden sm:inline' : ''}>{entry.label}</span>
               </button>
             );
           })}
@@ -101,7 +104,7 @@ export default function DailyTaskComposer({ dateStr, onCreate, variant = 'cell',
           disabled={!canSubmit}
           data-daily-task-submit
           aria-label={`在 ${dateStr} 创建任务`}
-          className={`flex shrink-0 items-center justify-center gap-1 rounded-md bg-blue-600 font-medium text-white shadow-sm transition-colors hover:bg-blue-500 active:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 disabled:cursor-not-allowed disabled:opacity-40 ${compact ? 'h-7 flex-1 px-1 text-[10px] sm:h-6 sm:flex-none sm:px-1.5' : 'h-8 px-3 text-xs'}`}
+          className={`flex shrink-0 items-center justify-center gap-1 rounded-lg bg-blue-600 font-semibold text-white shadow-sm shadow-blue-600/15 transition-colors duration-150 hover:bg-blue-700 active:bg-blue-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:bg-stone-200 disabled:text-stone-500 disabled:shadow-none dark:disabled:bg-gray-700 dark:disabled:text-gray-400 dark:focus-visible:ring-offset-gray-900 ${compact ? 'h-7 flex-1 px-1.5 text-[10px] sm:h-6 sm:flex-none sm:px-2' : 'h-8 px-3 text-xs'}`}
         >
           <Plus size={compact ? 11 : 13} aria-hidden="true" /><span className={compact ? 'sr-only sm:not-sr-only' : ''}>{compact ? '加' : '添加'}</span>
         </button>
@@ -112,7 +115,7 @@ export default function DailyTaskComposer({ dateStr, onCreate, variant = 'cell',
             aria-label="关闭录入"
             title="关闭（Esc）"
             onClick={(event) => { event.stopPropagation(); onCancel(); }}
-            className={`flex shrink-0 items-center justify-center rounded-md text-stone-400 transition-colors hover:bg-stone-200/70 hover:text-stone-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:text-gray-400 dark:hover:bg-gray-700 dark:hover:text-gray-200 ${compact ? 'h-7 w-7 sm:h-6 sm:w-5' : 'h-8 w-8'}`}
+            className={`flex shrink-0 items-center justify-center rounded-lg text-stone-500 transition-colors hover:bg-stone-200/70 hover:text-stone-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:text-gray-400 dark:hover:bg-gray-700 dark:hover:text-gray-200 ${compact ? 'h-7 w-7 sm:h-6 sm:w-6' : 'h-8 w-8'}`}
           >
             <X size={compact ? 13 : 15} aria-hidden="true" />
           </button>
@@ -123,9 +126,9 @@ export default function DailyTaskComposer({ dateStr, onCreate, variant = 'cell',
           role={feedback.error ? 'alert' : 'status'}
           data-daily-task-feedback={feedback.error ? 'error' : 'created'}
           data-created-task-id={feedback.taskId}
-          className={`flex items-center gap-1 font-medium ${compact ? 'mt-1 text-[10px] leading-tight sm:text-[9px]' : 'mt-1.5 text-xs'} ${feedback.error ? 'text-red-700 dark:text-red-300' : 'text-emerald-700 dark:text-emerald-300'}`}
+          className={`flex items-center gap-1.5 pl-1 font-medium ${compact ? 'mt-1.5 text-[10px] leading-tight sm:mt-1 sm:text-[9px]' : 'mt-2 text-[11px]'} ${feedback.error ? 'text-red-700 dark:text-red-300' : 'text-emerald-700 dark:text-emerald-300'}`}
         >
-          {!feedback.error && <Check size={compact ? 10 : 12} aria-hidden="true" />}
+          {!feedback.error && <Check size={compact ? 11 : 12} strokeWidth={2.5} aria-hidden="true" />}
           <span>{feedback.message}</span>
         </p>
       )}

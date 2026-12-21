@@ -1,0 +1,22 @@
+{
+  "name": "日历计划 dayGLANCE",
+  "test": {
+    "command": "npx vitest run src/utils/dailyTaskPlan.test.js src/hooks/useTaskActions.dailyPlan.test.js src/components/month/PlannerCalendar.dailyPlan.test.jsx src/utils/dayMarks.test.js --pool=threads --maxWorkers=1 --reporter=verbose"
+  },
+  "visual": {
+    "url": "http://127.0.0.1:5191/",
+    "steps": "tdd-plus.steps.json",
+    "check": [
+      "[data-today-plan-panel]"
+    ],
+    "viewports": [
+      "1440x900",
+      "475x1100"
+    ],
+    "settle": 1800,
+    "minContrast": 3
+  },
+  "report": {
+    "out": ".tdd-plus"
+  }
+}

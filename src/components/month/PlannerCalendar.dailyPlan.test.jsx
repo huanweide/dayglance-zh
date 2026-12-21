@@ -216,7 +216,7 @@ describe('月历格 × Today：同一份任务、按日归属、分类与勾选�
     expect(one(renderer.root, 'data-today-plan-task', 'high').props['data-task-priority']).toBe('medium');
     const movedBadge = one(renderer.root, 'data-planner-task', 'high').find((n) => n.type === 'button' && n.props['data-priority-badge'] !== undefined);
     expect(movedBadge.props['data-priority-badge']).toBe('medium');
-    expect(textOf(movedBadge)).toBe('中');
+    expect(textOf(movedBadge).trim()).toBe('中');
     expect(groupIds(panelGroups(renderer.root), 'medium')).toEqual(['high', 'medium']);
     expect(one(renderer.root, 'data-daily-task-toggle', 'high').props['aria-checked']).toBe(false);
     // 从 Today 继续切到低档，同样回到日历格。
@@ -229,7 +229,7 @@ describe('月历格 × Today：同一份任务、按日归属、分类与勾选�
     expect(textOf(one(renderer.root, 'data-planner-task-title', 'high'))).toContain('复习线性代数');
     const lowBadge = one(renderer.root, 'data-planner-task', 'high').find((n) => n.type === 'button' && n.props['data-priority-badge'] !== undefined);
     expect(lowBadge.props['data-priority-badge']).toBe('low');
-    expect(textOf(lowBadge)).toBe('低');
+    expect(textOf(lowBadge).trim()).toBe('低');
   });
 
   it('日历格直接录入：展开输入不选日/不弹窗，创建成功后只出现在所选日期与相同优先级组；反馈后仍可继续输入', () => {
@@ -293,5 +293,61 @@ describe('月历格 × Today：同一份任务、按日归属、分类与勾选�
     act(() => { renderer.update(<Unified todayStr="2026-12-22" selectedStr="2026-12-22" />); });
     expect(panelIds(renderer.root)).toEqual(['high-done', 'high', 'medium', 'low', 'new-1']);
     expect(one(renderer.root, 'data-today-plan-progress').children.join('')).toContain('完成 1/5');
+  });
+});
+
+const classTokens = (node) => String(node.props.className || '').split(/\s+/);
+const hasAllClasses = (node, wanted) => wanted.every((token) => classTokens(node).includes(token));
+const visualOf = (button) => button.findAll((n) => typeof n.type === 'string' && n.props['aria-hidden'] === 'true');
+
+describe('重设计回归：红黄绿小圆点、中性完成控件、可随任务增高的月历周行', () => {
+  it('三档等级在 Today 和月历任务行里都只用 6px 的纯色圆点作等级标识', () => {
+    const { renderer } = mountUnified();
+    const expected = { high: 'bg-red-500', medium: 'bg-yellow-400', low: 'bg-emerald-500' };
+    for (const [key, color] of Object.entries(expected)) {
+      for (const scope of ['calendar', 'today']) {
+        const rows = scope === 'calendar' ? host(renderer.root, 'data-planner-task') : host(renderer.root, 'data-today-plan-task');
+        const row = rows.find((node) => node.props['data-task-priority'] === key);
+        expect(row, `${scope} ${key} row`).toBeTruthy();
+        const badge = row.find((node) => node.type === 'button' && node.props['data-priority-badge'] !== undefined);
+        expect(badge.props['data-priority-badge']).toBe(key);
+        const dots = visualOf(badge);
+        expect(dots, `${scope} ${key} one priority dot`).toHaveLength(1);
+        expect(hasAllClasses(dots[0], ['h-1.5', 'w-1.5', 'rounded-full', color])).toBe(true);
+        expect(classTokens(dots[0]).some((token) => /^h-(?:2|3|4|5|6|8)$/.test(token))).toBe(false);
+      }
+    }
+  });
+
+  it('勾选控件保持中性：Today 18px、月历 14px 的细边小圆，完成才变蓝，不再使用彩色大圈或彩色徽章底', () => {
+    const { renderer } = mountUnified();
+    for (const variant of ['calendar', 'today']) {
+      const toggleKey = variant === 'calendar' ? 'data-planner-toggle' : 'data-daily-task-toggle';
+      const pendingOuter = one(renderer.root, toggleKey, 'high');
+      const pendingVisual = visualOf(pendingOuter);
+      expect(pendingVisual).toHaveLength(1);
+      expect(hasAllClasses(pendingVisual[0], variant === 'calendar' ? ['h-3.5', 'w-3.5'] : ['h-[18px]', 'w-[18px]'])).toBe(true);
+      expect(hasAllClasses(pendingVisual[0], ['rounded-full', 'border-[1.5px]', 'text-transparent'])).toBe(true);
+      expect(classTokens(pendingVisual[0]).some((token) => /^(?:border|bg|ring|text)-(?:rose|amber|red|yellow|emerald)-/.test(token))).toBe(false);
+      const doneVisual = visualOf(one(renderer.root, toggleKey, 'high-done'))[0];
+      expect(classTokens(doneVisual)).toContain('bg-blue-600');
+      expect(classTokens(doneVisual)).toContain('border-blue-600');
+      expect(variant === 'today' ? pendingOuter.props.className.includes('h-8 w-8') : pendingOuter.props.className.includes('h-6 w-6')).toBe(true);
+    }
+  });
+
+  it('周行允许随内容增高而不是被均分高度压扁；多档任务全部渲染，不静默截断', () => {
+    const { renderer } = mountUnified();
+    const weeks = host(renderer.root, 'data-planner-week');
+    expect(weeks.length).toBeGreaterThanOrEqual(4);
+    for (const week of weeks) {
+      expect(week.props.style.flexShrink).toBe(0);
+      expect(week.props.style.flexBasis).toBe('auto');
+      expect(week.props.style.flexGrow).toBeGreaterThan(0);
+      expect(parseFloat(week.props.style.minHeight)).toBe(70);
+    }
+    const day22 = one(renderer.root, 'data-planner-day', '2026-12-22');
+    expect(host(day22, 'data-planner-task').map((node) => node.props['data-planner-task'])).toEqual(['high-done', 'high', 'medium', 'low', 'legacy-timed']);
+    expect(host(day22, 'data-priority-group').map((node) => node.props['data-priority-group'])).toEqual(['high', 'medium', 'low']);
   });
 });

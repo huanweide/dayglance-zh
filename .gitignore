@@ -82,3 +82,6 @@ dayglance-ios/**/*.xcuserdatad/
 # macOS
 .DS_Store
 .claude/worktrees/
+
+# Local tdd-plus acceptance reports
+.tdd-plus/

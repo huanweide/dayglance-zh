@@ -81,9 +81,9 @@ function PriorityPlanTask({ task, compact = false, onOpen, onToggle, onCyclePrio
     <div
       data-planner-task={task.id}
       data-task-priority={meta.key}
-      className={`group/plan flex min-w-0 rounded-md transition-colors ${meta.softRowClass} ${compact ? 'flex-col items-stretch gap-1 px-0.5 py-1 sm:flex-row sm:items-center sm:gap-0.5 sm:py-[3px]' : 'items-center gap-1 px-0.5 py-[3px]'}`}
+      className={`group/plan flex min-w-0 rounded-lg transition-colors duration-150 ${meta.softRowClass} ${compact ? 'flex-col items-stretch gap-0.5 px-0.5 py-1 sm:flex-row sm:items-center sm:gap-0.5 sm:py-0.5' : 'items-center gap-0.5 px-0.5 py-0.5'}`}
     >
-      <div className={`flex shrink-0 items-center ${compact ? 'gap-1 sm:gap-0.5' : 'gap-1'}`}>
+      <div className="flex shrink-0 items-center gap-0.5">
         <button
           type="button"
           role="checkbox"
@@ -92,9 +92,11 @@ function PriorityPlanTask({ task, compact = false, onOpen, onToggle, onCyclePrio
           aria-label={`${done ? '标记为未完成' : '标记为已完成'}：${title}`}
           title={done ? '已完成，点击恢复为未完成' : '未完成，点击勾选完成'}
           onClick={(event) => { event.stopPropagation(); onToggle?.(task); }}
-          className={`flex shrink-0 items-center justify-center rounded-full border-2 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-1 active:scale-90 dark:focus-visible:ring-offset-gray-800 ${compact ? 'h-6 w-6 sm:h-5 sm:w-5' : 'h-6 w-6'} ${done ? 'border-blue-600 bg-blue-600 text-white' : meta.ringClass}`}
+          className="group/tick flex h-6 w-6 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-stone-100/80 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-1 dark:hover:bg-gray-700/60 dark:focus-visible:ring-offset-gray-800"
         >
-          {done && <Check size={13} strokeWidth={3} aria-hidden="true" />}
+          <span aria-hidden="true" className={`flex h-3.5 w-3.5 items-center justify-center rounded-full border-[1.5px] transition-colors ${done ? 'border-blue-600 bg-blue-600 text-white dark:border-blue-500 dark:bg-blue-500' : 'border-stone-300 bg-transparent text-transparent group-hover/tick:border-blue-400 dark:border-gray-500 dark:group-hover/tick:border-blue-400'}`}>
+            {done && <Check size={9} strokeWidth={3.25} aria-hidden="true" />}
+          </span>
         </button>
         <button
           type="button"
@@ -103,9 +105,10 @@ function PriorityPlanTask({ task, compact = false, onOpen, onToggle, onCyclePrio
           aria-label={`优先级：${meta.fullName}。点击切换为${next.fullName}`}
           title={`${meta.fullName} · 点击切换为${next.label}`}
           onClick={(event) => { event.stopPropagation(); onCyclePriority?.(task, next.value); }}
-          className={`flex shrink-0 items-center justify-center rounded border font-semibold transition-transform active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${meta.badgeClass} ${compact ? 'h-6 min-w-6 px-1 text-[10px] sm:h-[18px] sm:min-w-[18px] sm:px-0.5 sm:text-[9px]' : 'h-5 min-w-5 px-1 text-[10px]'} ${done ? 'saturate-[.65]' : ''}`}
+          className="flex h-6 shrink-0 items-center justify-center gap-0.5 rounded-md px-0.5 text-[10px] font-semibold leading-none text-stone-500 transition-colors duration-150 hover:bg-stone-100/80 hover:text-stone-800 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:text-gray-400 dark:hover:bg-gray-700/60 dark:hover:text-gray-100"
         >
-          {meta.label}
+          <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${meta.dotClass}`} />
+          <span>{meta.label}</span>
         </button>
       </div>
       <button
@@ -113,7 +116,7 @@ function PriorityPlanTask({ task, compact = false, onOpen, onToggle, onCyclePrio
         data-planner-task-title={task.id}
         title={`${title} · 打开任务详情`}
         onClick={(event) => { event.stopPropagation(); onOpen?.(task); }}
-        className={`min-w-0 truncate rounded px-0.5 text-left leading-4 transition-colors hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:hover:text-blue-300 ${compact ? 'w-full py-0.5 text-[11px] sm:w-auto sm:flex-1 sm:py-0 sm:text-[10px]' : 'flex-1 text-[11px]'} ${done ? 'text-stone-500 line-through dark:text-gray-400' : 'text-stone-800 dark:text-gray-100'}`}
+        className={`min-w-0 truncate rounded-md px-0.5 text-left leading-4 transition-colors hover:text-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:hover:text-blue-300 ${compact ? 'w-full py-0.5 text-[11px] sm:w-auto sm:flex-1 sm:py-0 sm:text-[10px]' : 'flex-1 text-[11px]'} ${done ? 'text-stone-500 line-through decoration-stone-400/70 dark:text-gray-400 dark:decoration-gray-500' : 'font-medium text-stone-800 dark:text-gray-100'}`}
       >
         {title}
       </button>
@@ -225,8 +228,8 @@ function DayCell({
       aria-label={t('plannerCalendar.dayCell', '{{date}} 的日程', { date: dateStr })}
       className={`group/cell relative flex min-w-0 cursor-pointer flex-col border-r border-b border-stone-200/80 transition-colors dark:border-gray-700/80
         ${inMonth ? 'bg-white hover:bg-blue-50/40 dark:bg-gray-800 dark:hover:bg-blue-900/10' : 'bg-stone-50/60 hover:bg-stone-100/60 dark:bg-gray-900/40 dark:hover:bg-gray-800/40'}
-        ${!isSelected && isToday ? 'bg-blue-50/40 dark:bg-blue-900/15' : ''}
-        ${isSelected ? 'bg-blue-50/70 ring-2 ring-inset ring-blue-500 dark:bg-blue-900/20' : ''}`}
+        ${!isSelected && isToday ? 'bg-blue-50 dark:bg-blue-900/15' : ''}
+        ${isSelected ? 'bg-blue-50 ring-2 ring-inset ring-blue-500 dark:bg-blue-900/20' : ''}`}
     >
       <div className="flex h-7 items-center gap-1 px-1.5 pt-1">
         <button
@@ -252,7 +255,7 @@ function DayCell({
             className="rounded p-0.5 hover:bg-stone-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 dark:hover:bg-gray-700"
           >
             <span className={`block h-2 w-2 rounded-full transition-colors ${litKind === 'review' ? 'mark-lit-pop' : ''} ${
-              reviewState === 'done' ? 'bg-rose-500 shadow-sm' : 'bg-transparent border-2 border-rose-400'
+              reviewState === 'done' ? 'bg-rose-500 shadow-sm' : 'border-[1.5px] border-stone-300 bg-transparent dark:border-gray-600'
             }`} />
           </button>
         </span>
@@ -261,10 +264,10 @@ function DayCell({
         {groups.map((group) => (
           <div key={group.key} data-priority-group={group.key} role="group" aria-label={group.fullName} className="min-w-0 space-y-px">
             {!compact && (
-              <div data-priority-group-heading={group.key} className={`flex items-center gap-1 px-1 pb-0.5 pt-0.5 text-[9px] font-semibold leading-3 tracking-wide ${group.accentTextClass}`}>
-                <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${group.dotClass}`} />
+              <div data-priority-group-heading={group.key} className="flex items-center gap-1 px-1.5 pb-0.5 pt-0.5 text-[9px] font-semibold leading-3 text-stone-500 dark:text-gray-400">
+                <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${group.dotClass}`} />
                 <span>{group.fullName}</span>
-                <span className="font-normal tabular-nums opacity-70">{group.tasks.length}</span>
+                <span className="ml-auto font-normal tabular-nums opacity-70">{group.tasks.length}</span>
               </div>
             )}
             {group.tasks.map((task) => (
@@ -292,7 +295,7 @@ function DayCell({
               aria-label={`在 ${dateStr} 添加任务`}
               title="在此日期直接录入任务"
               onClick={(event) => { event.stopPropagation(); onOpenComposer?.(dateStr); }}
-              className={`flex w-full items-center justify-center gap-0.5 rounded-md border border-dashed border-stone-300/90 text-stone-500 transition-colors hover:border-blue-400 hover:bg-blue-50 hover:text-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:border-gray-600 dark:text-gray-400 dark:hover:border-blue-500 dark:hover:bg-blue-900/20 dark:hover:text-blue-200 ${compact ? 'min-h-6 px-0.5 py-0.5 text-[10px]' : 'min-h-7 px-1 py-1 text-[11px]'}`}
+              className={`flex w-full items-center justify-center gap-1 rounded-lg font-medium transition-colors duration-150 hover:bg-blue-50 hover:text-blue-700 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:hover:bg-blue-500/10 dark:hover:text-blue-300 ${compact ? 'min-h-6 px-0.5 py-0.5 text-[10px] text-stone-500 dark:text-gray-400' : `min-h-7 px-1 py-1 text-[10px] ${isSelected ? 'text-stone-500 opacity-70 dark:text-gray-400' : 'text-stone-500 opacity-0 group-hover/cell:opacity-100 group-focus-within/cell:opacity-100 dark:text-gray-400'}`}`}
             >
               <Plus size={compact ? 10 : 12} aria-hidden="true" />
               <span>{compact ? '添加' : '添加任务'}</span>
@@ -500,7 +503,8 @@ export default function PlannerCalendar({ year, month, itemsForDate, compact = f
               key={week.dates[0]}
               data-planner-week={week.dates[0]}
               className="relative grid grid-cols-7 border-b border-stone-200 dark:border-gray-700"
-              style={{ minHeight: `${92 + bandH}px`, flex: `${1 + bandH * 0.2} 1 0` }}
+              // 桌面端留出可伸缩的空白周行：某周新增到三项任务时，它按内容增高，其余空周仍可收紧到 70px，整月一屏可见。移动端保留 92px 的触控行高。
+              style={{ minHeight: `${(compact ? 92 : 70) + bandH}px`, flexGrow: 1 + bandH * 0.2, flexShrink: 0, flexBasis: 'auto' }}
             >
               {showBars && (
               <div
@@ -574,7 +578,7 @@ export default function PlannerCalendar({ year, month, itemsForDate, compact = f
         })}
         </div>
       </div>
-      <div data-planner-month-footer className="flex shrink-0 items-center gap-2 overflow-x-auto border-t border-stone-200 bg-stone-50/60 px-3 py-2 text-[10px] text-stone-500 dark:border-gray-700 dark:bg-gray-900/30 dark:text-gray-400">
+      <div data-planner-month-footer className="flex shrink-0 items-center gap-2 overflow-x-auto border-t border-stone-200/80 bg-stone-50/80 px-4 py-2 text-[10px] text-stone-500 dark:border-gray-700/70 dark:bg-gray-900/35 dark:text-gray-400">
         {activeFilter ? (
           <span className="shrink-0">
             {t('plannerCalendar.onlyShowing', '只显示：{{title}}，点上方「全部」恢复', {
@@ -584,16 +588,17 @@ export default function PlannerCalendar({ year, month, itemsForDate, compact = f
         ) : monthProjects.length > 0 ? (
           <span className="shrink-0">{t('plannerCalendar.longTermHint', '彩色横条是长期计划，点上方计划名可只查看它')}</span>
         ) : null}
-        <span data-planner-legend className="ml-auto flex shrink-0 items-center gap-2">
-          <span className="font-medium">优先级</span>
+        <span data-planner-legend className="ml-auto mr-24 inline-flex shrink-0 items-center gap-2.5 rounded-full border border-stone-200/80 bg-white px-3 py-1 text-[10px] leading-4 text-stone-500 shadow-sm shadow-stone-900/[0.03] dark:border-gray-700/70 dark:bg-gray-800 dark:text-gray-400">
+          <span className="font-medium text-stone-500 dark:text-gray-400">优先级</span>
           {DAILY_PRIORITIES.map((entry) => (
-            <span key={entry.key} className="flex items-center gap-1">
-              <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${entry.dotClass}`} />
+            <span key={entry.key} className="flex items-center gap-1.5">
+              <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${entry.dotClass}`} />
               {entry.label}
             </span>
           ))}
-          <span className="ml-1 flex items-center gap-1">
-            <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-rose-500" />
+          <span aria-hidden="true" className="h-3 w-px bg-stone-200 dark:bg-gray-700" />
+          <span className="flex items-center gap-1.5">
+            <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-rose-500" />
             复盘
           </span>
         </span>

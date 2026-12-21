@@ -200,7 +200,7 @@ export default function PlannerMonthWorkspace({ classic, onClassicChange, classi
         {mode === 'month' && docked && (
           <section
             data-planner-day-band={selectedStr}
-            className={`shrink-0 border-t bg-stone-50/70 px-3 py-2.5 dark:bg-gray-900/40 ${borderClass}`}
+            className={`shrink-0 border-t bg-stone-50/75 py-3 pl-4 pr-24 dark:bg-gray-900/45 ${borderClass}`}
           >
             <DayReviewPanel
               key={selectedStr}

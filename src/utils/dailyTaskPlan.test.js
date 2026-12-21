@@ -19,6 +19,13 @@ describe('每日任务 = 计划：统一数据模型', () => {
     expect(dailyPriorityMeta('high').taskColor).toBe('bg-rose-500');
   });
 
+  it('三档优先级标识是红／黄／绿的小圆点，不改变任务原有的存储颜色', () => {
+    expect(DAILY_PRIORITIES.map((p) => [p.key, p.dotClass])).toEqual([
+      ['high', 'bg-red-500'], ['medium', 'bg-yellow-400'], ['low', 'bg-emerald-500'],
+    ]);
+    expect(DAILY_PRIORITIES.map((p) => p.taskColor)).toEqual(['bg-rose-500', 'bg-amber-500', 'bg-emerald-500']);
+  });
+
   it('标签点击按高→中→低→高循环，未知值回到默认中档后再循环', () => {
     expect(nextDailyPriority(3)).toBe(2);
     expect(nextDailyPriority(2)).toBe(1);
