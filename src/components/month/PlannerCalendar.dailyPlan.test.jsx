@@ -9,6 +9,7 @@ import { FeaturesContext } from '../../context/FeaturesContext.jsx';
 import PlannerCalendar from './PlannerCalendar.jsx';
 import TodayPlanPanel from '../TodayPlanPanel.jsx';
 import DailyTaskComposer from '../day/DailyTaskComposer.jsx';
+import TasksOverviewPanel from './TasksOverviewPanel.jsx';
 import { createDailyPlanTask, dailyPriorityMeta, dailyPriorityValue } from '../../utils/dailyTaskPlan.js';
 
 let i18n;
@@ -96,6 +97,16 @@ describe('DailyTaskComposer：在日历格内直接录入', () => {
     expect(onCancel).toHaveBeenCalledTimes(1);
   });
 
+  it('创建回调抛异常时也显示错误并保留输入，不会把异常留成白屏或伪装成功', () => {
+    const onCreate = vi.fn(() => { throw new Error('storage unavailable'); });
+    const renderer = mount({ onCreate });
+    change(one(renderer.root, 'data-daily-task-title'), '交实验报告');
+    act(() => { one(renderer.root, 'data-daily-task-composer', 'cell').props.onSubmit(evt()); });
+    expect(textOf(one(renderer.root, 'data-daily-task-feedback', 'error'))).toContain('没有创建成功');
+    expect(one(renderer.root, 'data-daily-task-title').props.value).toBe('交实验报告');
+    expect(host(renderer.root, 'data-daily-task-feedback', 'created')).toHaveLength(0);
+  });
+
   it('Today 使用的 panel 变体显示完整优先级名称，默认中档', () => {
     const onCreate = vi.fn((input) => ({ ...input, id: 'p1' }));
     let renderer;
@@ -119,7 +130,7 @@ const initialTasks = [
 ];
 
 // 月历与 Today 共用同一份 state 和同一组动作：这里模拟 App 中二者的真实关系。
-function Unified({ todayStr = '2026-12-22', selectedStr = '2026-12-22', goToDate, openTask }) {
+function Unified({ todayStr = '2026-12-22', selectedStr = '2026-12-22', goToDate, openTask, compact = false }) {
   const [tasks, setTasks] = React.useState(initialTasks);
   const addDailyTask = ({ title, date, priority }) => {
     const task = createDailyPlanTask({ title, date, priority, id: 'new-' + (++sequence) });
@@ -147,7 +158,7 @@ function Unified({ todayStr = '2026-12-22', selectedStr = '2026-12-22', goToDate
       <DayPlannerContext.Provider value={planner}>
         <FeaturesContext.Provider value={features}>
           <div>
-            <PlannerCalendar year={2026} month={12} itemsForDate={(dateStr) => dateStr === '2026-12-22' ? [legacy] : []} />
+            <PlannerCalendar year={2026} month={12} compact={compact} itemsForDate={(dateStr) => dateStr === '2026-12-22' ? [legacy] : []} />
             <TodayPlanPanel dateStr={todayStr} />
           </div>
         </FeaturesContext.Provider>
@@ -349,5 +360,98 @@ describe('重设计回归：红黄绿小圆点、中性完成控件、可随任�
     const day22 = one(renderer.root, 'data-planner-day', '2026-12-22');
     expect(host(day22, 'data-planner-task').map((node) => node.props['data-planner-task'])).toEqual(['high-done', 'high', 'medium', 'low', 'legacy-timed']);
     expect(host(day22, 'data-priority-group').map((node) => node.props['data-priority-group'])).toEqual(['high', 'medium', 'low']);
+  });
+});
+
+describe('稳健性：手机全宽内联编辑、真实滚动区域与所有任务完成来源', () => {
+  it('桌面仍原地编辑；手机点添加后把完整表单移到所在周下方，交互仍只归属该日期且不弹窗', () => {
+    expect(host(mountUnified().renderer.root, 'data-daily-task-composer', 'inline')).toHaveLength(0);
+    const { renderer, props } = mountUnified({ compact: true });
+    const root = renderer.root;
+    const scroll = one(root, 'data-planner-scroll');
+    expect(scroll.props.role).toBe('region');
+    expect(scroll.props.tabIndex).toBe(0);
+    expect(scroll.props.onScroll).toBeTypeOf('function');
+    expect(hasAllClasses(scroll, ['min-h-0', 'flex-1', 'overflow-y-auto', 'overscroll-contain'])).toBe(true);
+    // 空列表不伪造溢出状态，不显示假的滚动提示。
+    expect(host(root, 'data-planner-scroll-down')).toHaveLength(0);
+    expect(host(root, 'data-planner-scroll-up')).toHaveLength(0);
+
+    click(one(root, 'data-planner-add-task', '2026-12-23'));
+    expect(props.goToDate).not.toHaveBeenCalled();
+    expect(props.openTask).not.toHaveBeenCalled();
+    expect(host(root, 'role', 'dialog')).toHaveLength(0);
+    expect(host(root, 'data-daily-task-composer', 'cell')).toHaveLength(0);
+    expect(host(root, 'data-mobile-composer-anchor', '2026-12-23')).toHaveLength(1);
+    const hostSection = one(root, 'data-planner-mobile-composer', '2026-12-23');
+    expect(hostSection.props['data-task-date']).toBe('2026-12-23');
+    expect(textOf(hostSection)).toContain('仅归属所选日期');
+    const inline = one(root, 'data-daily-task-composer', 'inline');
+    expect(inline.props['data-task-date']).toBe('2026-12-23');
+    expect(inline.find((n) => n.type === 'input').props.placeholder).toContain('这一天');
+    expect(inline.findAll((n) => n.type === 'button').some((n) => n.props['data-daily-task-cancel'] !== undefined)).toBe(true);
+    click(inline.find((n) => n.type === 'button' && n.props['data-priority-option'] === 'high'));
+    change(one(root, 'data-daily-task-composer', 'inline').find((n) => n.type === 'input'), '手机全宽录入');
+    act(() => { one(root, 'data-daily-task-composer', 'inline').props.onSubmit(evt()); });
+    expect(groupIds(dayGroups(renderer.root, '2026-12-23'), 'high')).toEqual(['tomorrow', 'new-1']);
+    expect(textOf(one(renderer.root, 'data-planner-day', '2026-12-22'))).not.toContain('手机全宽录入');
+    expect(panelIds(renderer.root)).not.toContain('new-1');
+    expect(one(renderer.root, 'data-daily-task-feedback', 'created').props['data-created-task-id']).toBe('new-1');
+    expect(textOf(one(renderer.root, 'data-daily-task-feedback', 'created'))).toContain('已创建 · 高');
+    expect(one(renderer.root, 'data-daily-task-composer', 'inline').find((n) => n.type === 'input').props.value).toBe('');
+    expect(host(renderer.root, 'role', 'dialog')).toHaveLength(0);
+    // 取消只收起所选格的编辑带，恢复添加入口；任务已保存不随之撤销。
+    click(one(renderer.root, 'data-daily-task-cancel'));
+    expect(host(renderer.root, 'data-daily-task-composer', 'inline')).toHaveLength(0);
+    expect(host(renderer.root, 'data-planner-mobile-composer', '2026-12-23')).toHaveLength(0);
+    expect(host(renderer.root, 'data-mobile-composer-anchor', '2026-12-23')).toHaveLength(0);
+    expect(host(renderer.root, 'data-planner-add-task', '2026-12-23')).toHaveLength(1);
+    expect(groupIds(dayGroups(renderer.root, '2026-12-23'), 'high')).toEqual(['tomorrow', 'new-1']);
+  });
+});
+
+function mountOverview(initialTasks, initialUnscheduled = []) {
+  const calls = [];
+  function Harness() {
+    const [tasks, setTasks] = React.useState(initialTasks);
+    const [unscheduled, setUnscheduled] = React.useState(initialUnscheduled);
+    const toggleComplete = (id, fromInbox) => {
+      calls.push([id, fromInbox]);
+      const flip = (list) => list.map((task) => task.id === id ? { ...task, completed: !task.completed } : task);
+      if (fromInbox) setUnscheduled(flip); else setTasks(flip);
+    };
+    const planner = { tasks, unscheduledTasks: unscheduled, setTasks, setUnscheduledTasks: setUnscheduled, toggleComplete };
+    return (
+      <I18nextProvider i18n={i18n}>
+        <DayPlannerContext.Provider value={planner}>
+          <TasksOverviewPanel onClose={() => {}} />
+        </DayPlannerContext.Provider>
+      </I18nextProvider>
+    );
+  }
+  let renderer;
+  act(() => { renderer = create(<Harness />); });
+  return { renderer, calls };
+}
+
+describe('所有任务：勾选写入正确的来源列表，不再只对收件箱生效', () => {
+  it('已排每日任务按 tasks 切换并保留优先级；收件箱仍按 unscheduledTasks 切换，回来可见', () => {
+    const daily = baseTask('daily-review', '每日复盘任务', '2026-12-22', 3, false, '2026-12-20T10:00:00.000Z');
+    const inbox = { id: 'inbox-note', title: '收件箱小事', priority: 3, completed: false };
+    const { renderer, calls } = mountOverview([daily], [inbox]);
+    click(one(renderer.root, 'data-overview-toggle', 'daily-review'));
+    expect(calls).toEqual([['daily-review', false]]);
+    expect(host(renderer.root, 'data-overview-toggle', 'daily-review')).toHaveLength(0);
+    click(one(renderer.root, 'data-overview-toggle', 'inbox-note'));
+    expect(calls).toEqual([['daily-review', false], ['inbox-note', true]]);
+    expect(host(renderer.root, 'data-overview-toggle', 'inbox-note')).toHaveLength(0);
+    // 打开“全部”：已完成的行仍在，可再次点对勾恢复未完成（每日任务继续传 false）。
+    const allButton = renderer.root.findAll((n) => n.type === 'button' && textOf(n).trim() === '全部')[0];
+    click(allButton);
+    expect(one(renderer.root, 'data-overview-toggle', 'daily-review').props['aria-label']).toBe('标记为未完成');
+    expect(one(renderer.root, 'data-overview-toggle', 'inbox-note').props['aria-label']).toBe('标记为未完成');
+    click(one(renderer.root, 'data-overview-toggle', 'daily-review'));
+    expect(calls[calls.length - 1]).toEqual(['daily-review', false]);
+    expect(one(renderer.root, 'data-overview-toggle', 'daily-review').props['aria-label']).toBe('标记为已完成');
   });
 });

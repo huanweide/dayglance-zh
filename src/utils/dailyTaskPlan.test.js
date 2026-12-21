@@ -59,6 +59,17 @@ describe('每日任务 = 计划：统一数据模型', () => {
     expect(a.id).not.toBe(b.id);
   });
 
+  it('同一秒内连续录入按真实毫秒先后排列，不因 id 随机而跳序；整秒仍保留通用格式', () => {
+    const first = createDailyPlanTask({ title: '先写', date: '2026-12-22', id: 'z-first', priority: 3, now: new Date(2026, 11, 21, 10, 0, 0, 123) });
+    const second = createDailyPlanTask({ title: '后写', date: '2026-12-22', id: 'a-second', priority: 3, now: new Date(2026, 11, 21, 10, 0, 0, 456) });
+    const later = createDailyPlanTask({ title: '下一秒', date: '2026-12-22', id: 'b-third', priority: 3, now: new Date(2026, 11, 21, 10, 0, 1, 0) });
+    expect(first.createdAt).toMatch(/\.123[+-]\d{2}:\d{2}$/);
+    expect(second.createdAt).toMatch(/\.456[+-]\d{2}:\d{2}$/);
+    expect(later.createdAt).toMatch(/:01[+-]\d{2}:\d{2}$/);
+    expect(Date.parse(second.createdAt) - Date.parse(first.createdAt)).toBe(333);
+    expect(groupDailyTasks([second, later, first])[0].tasks.map((task) => task.id)).toEqual(['z-first', 'a-second', 'b-third']);
+  });
+
   it('名称、日期或分类不合法时不创建，防止空任务或错日任务写入', () => {
     expect(createDailyPlanTask({ title: '   ', date: '2026-12-22' })).toBeNull();
     expect(createDailyPlanTask({ title: '缺日期' })).toBeNull();
@@ -119,6 +130,23 @@ describe('按日期归属、按优先级分组与完成进度', () => {
     const onlyLow = groupDailyTasks([list[1]]);
     expect(onlyLow.map((g) => g.key)).toEqual(['low']);
     expect(groupDailyTasks([list[1]], { includeEmpty: true }).map((g) => [g.key, g.tasks.length])).toEqual([['high', 0], ['medium', 0], ['low', 1]]);
+  });
+
+  it('存储或导入遗留的字符串／别名优先级仍按同一档入组，不会因原始类型不同而丢组或崩溃', () => {
+    const aliases = [
+      { ...mk('string-high', '2026-12-22', '3', '2026-12-21T10:00:00.000Z') },
+      { ...mk('alias-high', '2026-12-22', 'high', '2026-12-21T10:00:01.000Z') },
+      { ...mk('string-medium', '2026-12-22', '2', '2026-12-21T10:00:02.000Z') },
+      { ...mk('alias-low', '2026-12-22', 'low', '2026-12-21T10:00:03.000Z') },
+      { ...mk('string-low', '2026-12-22', '1', '2026-12-21T10:00:04.000Z') },
+      { ...mk('bad', '2026-12-22', 'urgent', '2026-12-21T10:00:05.000Z') },
+    ];
+    const groups = groupDailyTasks(aliases);
+    expect(groups.map((group) => group.key)).toEqual(['high', 'medium', 'low']);
+    expect(groups.map((group) => group.tasks.map((task) => task.id))).toEqual([
+      ['string-high', 'alias-high'], ['string-medium'], ['alias-low', 'string-low'],
+    ]);
+    expect(dailyPlanProgress(tasksForDailyPlanDate(aliases, '2026-12-22'))).toEqual({ total: 5, completed: 0, allDone: false });
   });
 
   it('进度只看每日任务：未完成 → 部分完成 → 全部完成；空清单不算完成一天', () => {

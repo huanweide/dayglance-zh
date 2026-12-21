@@ -1,4 +1,4 @@
-import React, { useId, useRef, useState } from 'react';
+import React, { useId, useLayoutEffect, useRef, useState } from 'react';
 import { Check, Plus, X } from 'lucide-react';
 import { DAILY_PRIORITIES, DEFAULT_DAILY_PRIORITY, dailyPriorityMeta } from '../../utils/dailyTaskPlan.js';
 
@@ -9,13 +9,31 @@ import { DAILY_PRIORITIES, DEFAULT_DAILY_PRIORITY, dailyPriorityMeta } from '../
  */
 export default function DailyTaskComposer({ dateStr, onCreate, variant = 'cell', onCancel, autoFocus: autoFocusProp }) {
   const compact = variant === 'cell';
+  const inline = variant === 'inline';
   const autoFocus = autoFocusProp ?? compact;
+  const formRef = useRef(null);
   const inputRef = useRef(null);
   const inputId = useId();
   const [title, setTitle] = useState('');
   const [priority, setPriority] = useState(DEFAULT_DAILY_PRIORITY);
   const [feedback, setFeedback] = useState(null);
   const canSubmit = title.trim().length > 0;
+
+  // Adding a task grows the row above the composer. Keep the complete editor in view: focusing
+  // only the input is not enough because its priority/submit buttons sit below it. `nearest`
+  // scrolls only the calendar viewport when needed and never opens or moves a dialog.
+  useLayoutEffect(() => {
+    const reveal = () => {
+      const node = formRef.current;
+      if (node && typeof node.scrollIntoView === 'function') {
+        node.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      }
+    };
+    reveal();
+    // One deferred pass covers the browser's own autofocus scroll and mobile visual viewport settle.
+    const raf = typeof requestAnimationFrame === 'function' ? requestAnimationFrame(reveal) : null;
+    return () => { if (raf !== null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(raf); };
+  }, [feedback]);
 
   const changeTitle = (event) => {
     setTitle(event.target.value);
@@ -26,7 +44,12 @@ export default function DailyTaskComposer({ dateStr, onCreate, variant = 'cell',
     event.preventDefault();
     event.stopPropagation();
     if (!canSubmit) return;
-    const task = onCreate?.({ title: title.trim(), date: dateStr, priority });
+    let task = null;
+    try {
+      task = onCreate?.({ title: title.trim(), date: dateStr, priority });
+    } catch {
+      task = null;
+    }
     if (!task) {
       setFeedback({ error: true, message: '没有创建成功，请再试一次' });
       return;
@@ -48,6 +71,7 @@ export default function DailyTaskComposer({ dateStr, onCreate, variant = 'cell',
 
   return (
     <form
+      ref={formRef}
       data-daily-task-composer={variant}
       data-task-date={dateStr}
       onSubmit={submit}
@@ -56,7 +80,7 @@ export default function DailyTaskComposer({ dateStr, onCreate, variant = 'cell',
       onKeyDown={handleKeyDown}
       className={`border ${compact
         ? 'mt-1.5 rounded-lg border-stone-200/80 bg-stone-50 p-1 dark:border-gray-600/70 dark:bg-gray-900'
-        : 'rounded-xl border-stone-200/80 bg-stone-50/80 p-2 dark:border-gray-700/70 dark:bg-gray-900/35'}`}
+        : 'rounded-xl border-stone-200 bg-stone-50 p-2 dark:border-gray-700 dark:bg-gray-900'}`}
     >
       <label htmlFor={inputId} className="sr-only">任务名称</label>
       <div className={`flex items-center rounded-lg border border-stone-200/90 bg-white shadow-[0_1px_2px_rgba(28,25,23,0.03)] transition focus-within:border-blue-500 focus-within:ring-2 focus-within:ring-blue-500/25 dark:border-gray-700 dark:bg-gray-800 ${compact ? 'rounded-md' : ''}`}>
@@ -69,7 +93,7 @@ export default function DailyTaskComposer({ dateStr, onCreate, variant = 'cell',
           autoFocus={autoFocus}
           autoComplete="off"
           maxLength={120}
-          placeholder={compact ? '＋ 任务…' : '写下今天要做的一件事…'}
+          placeholder={compact ? '＋ 任务…' : inline ? '写下这一天要做的一件事…' : '写下今天要做的一件事…'}
           data-daily-task-title
           className={`min-w-0 flex-1 bg-transparent text-stone-800 outline-none placeholder:text-stone-500 dark:text-gray-100 dark:placeholder:text-gray-400 ${compact ? 'h-7 px-1.5 text-[11px] sm:h-6 sm:px-1.5 sm:text-[10px]' : 'h-10 px-3 text-[13px]'}`}
         />

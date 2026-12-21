@@ -1,6 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Check, CheckCircle2, Circle, Flag, Plus, X } from 'lucide-react';
+import { Check, CheckCircle2, ChevronDown, ChevronUp, Circle, Flag, Plus, X } from 'lucide-react';
 import { useDayPlannerCtx } from '../../context/DayPlannerContext.jsx';
 import { useFeaturesCtx } from '../../context/FeaturesContext.jsx';
 import { monthGridDates } from '../../utils/monthGrid.js';
@@ -28,6 +28,14 @@ import {
  */
 
 const MAX_DAY_TASKS = 3;
+
+function composerDateLabel(dateStr, language) {
+  try {
+    return formatLocalizedDate(new Date(`${dateStr}T12:00:00`), { month: 'long', day: 'numeric', weekday: 'short' }, language);
+  } catch {
+    return dateStr;
+  }
+}
 
 function useCalendarText() {
   const { t, i18n } = useTranslation();
@@ -229,7 +237,8 @@ function DayCell({
       className={`group/cell relative flex min-w-0 cursor-pointer flex-col border-r border-b border-stone-200/80 transition-colors dark:border-gray-700/80
         ${inMonth ? 'bg-white hover:bg-blue-50/40 dark:bg-gray-800 dark:hover:bg-blue-900/10' : 'bg-stone-50/60 hover:bg-stone-100/60 dark:bg-gray-900/40 dark:hover:bg-gray-800/40'}
         ${!isSelected && isToday ? 'bg-blue-50 dark:bg-blue-900/15' : ''}
-        ${isSelected ? 'bg-blue-50 ring-2 ring-inset ring-blue-500 dark:bg-blue-900/20' : ''}`}
+        ${isSelected ? 'bg-blue-50 ring-2 ring-inset ring-blue-500 dark:bg-blue-900/20' : ''}
+        ${composerOpen && !isSelected ? 'bg-blue-50 ring-2 ring-inset ring-blue-500 dark:bg-gray-700' : ''}`}
     >
       <div className="flex h-7 items-center gap-1 px-1.5 pt-1">
         <button
@@ -287,7 +296,13 @@ function DayCell({
         )}
         <div className="mt-auto pt-0.5">
           {composerOpen ? (
-            <DailyTaskComposer variant="cell" dateStr={dateStr} onCreate={onCreateTask} onCancel={onCloseComposer} />
+            compact ? (
+              <div data-mobile-composer-anchor={dateStr} className="flex min-h-6 w-full items-center justify-center gap-0.5 rounded-md bg-blue-100 px-0.5 py-1 text-[10px] font-medium text-blue-700 dark:bg-gray-800 dark:text-blue-300">
+                <Plus size={10} aria-hidden="true" /><span>填写中</span>
+              </div>
+            ) : (
+              <DailyTaskComposer variant="cell" dateStr={dateStr} onCreate={onCreateTask} onCancel={onCloseComposer} />
+            )
           ) : (
             <button
               type="button"
@@ -347,7 +362,56 @@ export default function PlannerCalendar({ year, month, itemsForDate, compact = f
   const [filterProjectId, setFilterProjectId] = useState(null);
   // 哪一格正展开内联录入框；状态只在本月历里，不触发弹窗或全局日期跳转。
   const [composerDate, setComposerDate] = useState(null);
-  useEffect(() => { setComposerDate(null); }, [year, month]);
+  // 长列表不是“挤扁”而是真正可滚动：几何只负责不重叠，超出高度时由这个滚动视口承接。
+  // 用可观察的状态给出上下滚动控件，也让键盘、触屏和鼠标用户都能到达末尾日期。
+  const scrollRef = useRef(null);
+  const scrollContentRef = useRef(null);
+  const scrollFrameRef = useRef(null);
+  useEffect(() => {
+    setComposerDate(null);
+    if (scrollRef.current) scrollRef.current.scrollTop = 0;
+  }, [year, month]);
+  const [scrollEdges, setScrollEdges] = useState({ canUp: false, canDown: false });
+  const syncScrollEdges = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const maxScroll = Math.max(0, el.scrollHeight - el.clientHeight);
+    const next = { canUp: el.scrollTop > 1, canDown: maxScroll - el.scrollTop > 1 };
+    setScrollEdges((prev) => (prev.canUp === next.canUp && prev.canDown === next.canDown ? prev : next));
+  }, []);
+  const handleCalendarScroll = useCallback(() => {
+    if (typeof requestAnimationFrame !== 'function') { syncScrollEdges(); return; }
+    if (scrollFrameRef.current !== null) return;
+    scrollFrameRef.current = requestAnimationFrame(() => {
+      scrollFrameRef.current = null;
+      syncScrollEdges();
+    });
+  }, [syncScrollEdges]);
+  useEffect(() => {
+    syncScrollEdges();
+    const el = scrollRef.current;
+    const content = scrollContentRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(syncScrollEdges);
+    observer.observe(el);
+    if (content) observer.observe(content);
+    return () => observer.disconnect();
+  }, [syncScrollEdges]);
+  useEffect(() => {
+    // Tasks, inline editors and month switches all change content height without necessarily scrolling.
+    const raf = typeof requestAnimationFrame === 'function' ? requestAnimationFrame(syncScrollEdges) : null;
+    return () => { if (raf !== null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(raf); };
+  }, [tasks, unscheduledTasks, composerDate, year, month, compact, syncScrollEdges]);
+  useEffect(() => () => {
+    if (scrollFrameRef.current !== null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(scrollFrameRef.current);
+  }, []);
+  const scrollCalendarByPage = (direction) => {
+    const el = scrollRef.current;
+    if (!el || typeof el.scrollBy !== 'function') return;
+    const amount = Math.max(160, Math.round(el.clientHeight * 0.72));
+    const reduced = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    el.scrollBy({ top: amount * direction, behavior: reduced ? 'auto' : 'smooth' });
+  };
   const [showBars, setShowBars] = useState(() => {
     try {
       const v = localStorage.getItem('day-planner-show-project-bars');
@@ -482,8 +546,17 @@ export default function PlannerCalendar({ year, month, itemsForDate, compact = f
           </div>
         ))}
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="flex min-h-full flex-col">
+      <div className="flex min-h-0 flex-1 flex-col">
+      <div
+        ref={scrollRef}
+        data-planner-scroll
+        onScroll={handleCalendarScroll}
+        tabIndex={0}
+        role="region"
+        aria-label="月历内容，可上下滚动查看全部日期"
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500"
+      >
+        <div ref={scrollContentRef} className="flex min-h-full flex-col">
         {weeks.map((week) => {
           const layout = layoutWeekProjectBars(barItems, week.dates, {
             maxLanes: 8,
@@ -499,8 +572,8 @@ export default function PlannerCalendar({ year, month, itemsForDate, compact = f
           const laneH = dense ? 16 : compact ? 22 : 26;
           const bandH = showBars ? layout.laneCount * laneH : 0;
           return (
+            <React.Fragment key={week.dates[0]}>
             <section
-              key={week.dates[0]}
               data-planner-week={week.dates[0]}
               className="relative grid grid-cols-7 border-b border-stone-200 dark:border-gray-700"
               // 桌面端留出可伸缩的空白周行：某周新增到三项任务时，它按内容增高，其余空周仍可收紧到 70px，整月一屏可见。移动端保留 92px 的触控行高。
@@ -574,9 +647,58 @@ export default function PlannerCalendar({ year, month, itemsForDate, compact = f
                 );
               })}
             </section>
+            {compact && composerDate && week.dates.includes(composerDate) && (
+              <section
+                data-planner-mobile-composer={composerDate}
+                data-task-date={composerDate}
+                aria-label={`在 ${composerDateLabel(composerDate, language)} 添加任务`}
+                className="shrink-0 border-b border-blue-200 bg-blue-50 px-3 py-3 dark:border-gray-700 dark:bg-gray-900"
+              >
+                <div className="mb-2 flex items-center gap-2 px-1">
+                  <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-blue-600 dark:bg-blue-400" />
+                  <span className="text-xs font-semibold text-stone-800 dark:text-gray-100">添加到 {composerDateLabel(composerDate, language)}</span>
+                  <span className="ml-auto text-[10px] text-stone-500 dark:text-gray-400">仅归属所选日期</span>
+                </div>
+                <DailyTaskComposer
+                  variant="inline"
+                  dateStr={composerDate}
+                  onCreate={addDailyTask}
+                  onCancel={() => setComposerDate(null)}
+                  autoFocus
+                />
+              </section>
+            )}
+            </React.Fragment>
           );
         })}
         </div>
+      </div>
+      {(scrollEdges.canUp || scrollEdges.canDown) && (
+        <div data-planner-scroll-controls className="flex shrink-0 items-center gap-2 border-t border-stone-200/80 bg-white px-3 py-1.5 dark:border-gray-700 dark:bg-gray-900">
+          {scrollEdges.canUp && (
+            <button
+              type="button"
+              data-planner-scroll-up
+              aria-label="向上滚动日历"
+              onClick={() => scrollCalendarByPage(-1)}
+              className="flex h-8 shrink-0 items-center justify-center gap-1 rounded-full border border-stone-200 bg-stone-50 px-3 text-[11px] font-medium text-stone-600 transition-colors hover:bg-white hover:text-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700 dark:hover:text-blue-300"
+            >
+              <ChevronUp size={14} aria-hidden="true" /><span>回到上方</span>
+            </button>
+          )}
+          {scrollEdges.canDown && (
+            <button
+              type="button"
+              data-planner-scroll-down
+              aria-label="向下滚动查看其余日历"
+              onClick={() => scrollCalendarByPage(1)}
+              className="ml-auto flex h-8 shrink-0 items-center justify-center gap-1 rounded-full bg-blue-600 px-3 text-[11px] font-semibold text-white shadow-sm transition-colors hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:bg-blue-500 dark:hover:bg-blue-400 dark:focus-visible:ring-offset-gray-900"
+            >
+              <ChevronDown size={14} aria-hidden="true" /><span>下滑查看其余日历</span>
+            </button>
+          )}
+        </div>
+      )}
       </div>
       <div data-planner-month-footer className="flex shrink-0 items-center gap-2 overflow-x-auto border-t border-stone-200/80 bg-stone-50/80 px-4 py-2 text-[10px] text-stone-500 dark:border-gray-700/70 dark:bg-gray-900/35 dark:text-gray-400">
         {activeFilter ? (

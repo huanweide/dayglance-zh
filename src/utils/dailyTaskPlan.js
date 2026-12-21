@@ -66,12 +66,32 @@ export function createDailyPlanTask({ title, date, priority = DEFAULT_DAILY_PRIO
     color: meta.taskColor,
     notes: '',
     subtasks: [],
-    createdAt: createdTimestamp(now),
+    createdAt: createdAtStamp(now),
   };
 }
 
+// 给快速连续录入保留毫秒级先后顺序；整秒时仍沿用通用时间戳格式，旧数据无需迁移。
+function createdAtStamp(now) {
+  const base = createdTimestamp(now);
+  const ms = now?.getMilliseconds?.();
+  if (!Number.isFinite(ms) || ms === 0) return base;
+  return base.replace(/([+-]\d{2}:\d{2})$/, '.' + String(ms).padStart(3, '0') + '$1');
+}
+
 function createdOrder(task) {
-  return typeof task.createdAt === 'string' ? task.createdAt : '';
+  const parsed = typeof task.createdAt === 'string' ? Date.parse(task.createdAt) : NaN;
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function compareCreation(a, b) {
+  const ta = createdOrder(a);
+  const tb = createdOrder(b);
+  if (ta !== tb) {
+    if (ta === null) return 1; // 没有可解析时间戳的旧记录排在已知时间之后，绝不丢行。
+    if (tb === null) return -1;
+    return ta - tb;
+  }
+  return String(a.id).localeCompare(String(b.id));
 }
 
 /** 按高 → 中 → 低分组；组内按创建时间稳定排序，勾选后不跳位。 */
@@ -80,10 +100,14 @@ export function groupDailyTasks(tasks, { includeEmpty = false } = {}) {
   const byValue = new Map(groups.map((group) => [group.value, group]));
   for (const task of Array.isArray(tasks) ? tasks : []) {
     if (!isDailyPlanTask(task)) continue;
-    byValue.get(task.priority).tasks.push(task);
+    // Stored/imported priorities may arrive as numeric strings (for example "3" or "high").
+    // Group by the normalized numeric level, never by the raw value, so aliases cannot crash rendering.
+    const level = dailyPriorityValue(task.priority);
+    const group = level === null ? null : byValue.get(level);
+    if (group) group.tasks.push(task);
   }
   for (const group of groups) {
-    group.tasks.sort((a, b) => createdOrder(a).localeCompare(createdOrder(b)) || String(a.id).localeCompare(String(b.id)));
+    group.tasks.sort(compareCreation);
   }
   return includeEmpty ? groups : groups.filter((group) => group.tasks.length > 0);
 }

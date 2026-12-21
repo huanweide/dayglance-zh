@@ -153,7 +153,8 @@ export default function TasksOverviewPanel({ onClose }) {
                 <div className="flex items-center gap-3 py-2">
                   <button
                     type="button"
-                    onClick={() => toggleComplete?.(row.id, true)}
+                    onClick={() => toggleComplete?.(row.id, (unscheduledTasks || []).some((task) => task.id === row.id) && !(tasks || []).some((task) => task.id === row.id))}
+                    data-overview-toggle={row.id}
                     aria-label={row.completed ? '标记为未完成' : '标记为已完成'}
                     className={`h-4 w-4 flex-shrink-0 rounded border ${row.completed ? 'bg-green-500 border-green-500' : darkMode ? 'border-gray-500' : 'border-stone-300'}`}
                   />
