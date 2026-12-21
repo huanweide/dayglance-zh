@@ -4,6 +4,8 @@ import {
 } from 'lucide-react';
 import { renderTitle } from '../utils/textFormatting.jsx';
 import TaskStarButton from './TaskStarButton.jsx';
+import TodayPlanPanel from './TodayPlanPanel.jsx';
+import { tasksForDailyPlanDate } from '../utils/dailyTaskPlan.js';
 import TimeRange from './TimeRange.jsx';
 import ContinuesFrom from './ContinuesFrom.jsx';
 import { agendaItemSpan } from '../utils/todayAgenda.js';
@@ -904,10 +906,17 @@ const GlanceSidebar = ({ variant = 'desktop' }) => {
     );
   })()}
 
+  {/* 今日任务：与月历同一份 tasks，直接列在「今天」里；桌面与手机共用。 */}
+  <TodayPlanPanel />
+
   {/* Today's agenda — grouped by frames, matching tablet landscape */}
   {(() => {
+    // 每日计划任务已经由 TodayPlanPanel 显示（含已完成）；定时/普通任务仍走原议程，避免重复。
+    const todayPlans = tasksForDailyPlanDate(tasks, getTodayStr());
+    const planIds = new Set(todayPlans.map(task => String(task.id)));
     // The calendar filter: tags and hidden projects together (#2307).
-    const filteredAgenda = (filterForCalendar || filterByTags)(projectFilter ? todayAgenda.filter(t => t.projectId === projectFilter) : todayAgenda);
+    const filteredAgenda = (filterForCalendar || filterByTags)(projectFilter ? todayAgenda.filter(t => t.projectId === projectFilter) : todayAgenda)
+      .filter(task => !planIds.has(String(task.id)));
     const today = new Date(getTodayStr() + 'T12:00:00');
     const nowMinGlance = currentTime.getHours() * 60 + currentTime.getMinutes();
     const todayFrames = getFrameInstancesForDate(today).filter(f => timeToMinutes(f.end) > nowMinGlance);
@@ -1214,7 +1223,7 @@ const GlanceSidebar = ({ variant = 'desktop' }) => {
 
     return (
     <div className="space-y-1.5">
-      {filteredAgenda.length === 0 && (
+      {filteredAgenda.length === 0 && planIds.size === 0 && (
         <p className={`text-sm ${textSecondary} text-center py-4`}>{t('app.noTasksToday')}</p>
       )}
       {/* Now marker before first task (only when no frame sections handle positioning) */}
@@ -1348,7 +1357,7 @@ const GlanceSidebar = ({ variant = 'desktop' }) => {
     if (hgItems.length === 0) return null;
     return (
       <div className={isDesktop ? `rounded-lg border ${borderClass} p-3` : `mt-3 pt-3 border-t ${borderClass}`}>
-        <div className="text-xs font-semibold tracking-wide mb-2" style={{ color: '#4f46e5' }}>hyperGLANCE</div>
+        <div className="text-xs font-semibold tracking-wide mb-2" style={{ color: '#4f46e5' }}>专注模式</div>
         <div className="space-y-1.5">
           {hgItems.map(({ project, instance }) => {
             const hg = project.hyperglance;
@@ -1386,7 +1395,8 @@ const GlanceSidebar = ({ variant = 'desktop' }) => {
 
   {/* GLANCEahead — tomorrow preview */}
   {(() => {
-    const isDayDone = (todayAgenda.length > 0 && !agendaNowMarker.insideTask && agendaNowMarker.insertAfterIndex >= todayAgenda.length - 1) || todayAgenda.length === 0;
+    const plansDone = tasksForDailyPlanDate(tasks, getTodayStr()).every(task => task.completed);
+    const isDayDone = plansDone && ((todayAgenda.length > 0 && !agendaNowMarker.insideTask && agendaNowMarker.insertAfterIndex >= todayAgenda.length - 1) || todayAgenda.length === 0);
     const isEvening = currentTime.getHours() >= 19;
     if (!isDayDone && !isEvening) return null;
     const { dayLabel, dateLabel, taskCount, eventCount, deadlineCount, firstStartTime, committedMinutes, isEmpty } = glanceAhead;
@@ -1416,7 +1426,7 @@ const GlanceSidebar = ({ variant = 'desktop' }) => {
       >
         <div className={`text-xs font-semibold uppercase tracking-wide mb-2 ${textSecondary}`}>
           <span className="flex items-center gap-1.5">
-            <span><span className="italic">GLANCE</span><span className="normal-case not-italic">ahead</span></span>
+            <span>明日预览</span>
             <span className="font-normal normal-case">— {dateLabel || dayLabel}</span>
           </span>
         </div>

@@ -884,26 +884,28 @@ const ProjectCard = forwardRef(({ project, onEditClick, compact, dragHandleProps
         )}
 
         {/* PLANNER — per-project planning dashboard (notes, hyperGLANCE, task columns) */}
-        <button
-          onClick={() => setPlannerProjectId(project.id)}
-          className={`flex items-center justify-center gap-1.5 text-[11px] font-semibold tracking-widest uppercase rounded-lg px-2 py-1.5 border ${borderClass} ${hoverBg} transition-colors w-full`}
-          style={{ color: projectHex }}
-          title={t('goals.openPlanner', '打开计划面板')}
-        >
-          <LayoutDashboard size={12} />
-          {t('goals.projectPlanner', '计划面板')}
-        </button>
-        {/* 在日历查看：跳到清晰月历并定位到该项目的起始/截止日 */}
-        <button
-          onClick={openProjectInCalendar}
-          data-project-open-calendar={project.id}
-          className={`flex items-center justify-center gap-1.5 text-[11px] font-semibold tracking-widest uppercase rounded-lg px-2 py-1.5 border ${borderClass} ${hoverBg} transition-colors w-full`}
-          style={{ color: projectHex }}
-          title={t('goals.openInCalendar', '在日历查看')}
-        >
-          <Calendar size={12} />
-          {t('goals.openInCalendar', '在日历查看')}
-        </button>
+        <div className="grid grid-cols-2 gap-1.5">
+          <button
+            onClick={() => setPlannerProjectId(project.id)}
+            className={`flex items-center justify-center gap-1 rounded-lg px-1.5 py-1.5 text-[11px] font-semibold border ${borderClass} ${hoverBg} transition-colors w-full`}
+            style={{ color: projectHex }}
+            title={t('goals.openPlanner', '打开计划面板')}
+          >
+            <LayoutDashboard size={12} />
+            {t('goals.projectPlanner', '计划面板')}
+          </button>
+          {/* 在日历查看：跳到清晰月历并定位到该项目的起始/截止日 */}
+          <button
+            onClick={openProjectInCalendar}
+            data-project-open-calendar={project.id}
+            className={`flex items-center justify-center gap-1 rounded-lg px-1.5 py-1.5 text-[11px] font-semibold border ${borderClass} ${hoverBg} transition-colors w-full`}
+            style={{ color: projectHex }}
+            title={t('goals.openInCalendar', '在日历查看')}
+          >
+            <Calendar size={12} />
+            {t('goals.openInCalendar', '在日历查看')}
+          </button>
+        </div>
       </div>
     </div>
 

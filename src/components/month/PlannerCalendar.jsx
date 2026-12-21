@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { CheckCircle2, Circle, Flag, X } from 'lucide-react';
+import { Check, CheckCircle2, Circle, Flag, Plus, X } from 'lucide-react';
 import { useDayPlannerCtx } from '../../context/DayPlannerContext.jsx';
 import { useFeaturesCtx } from '../../context/FeaturesContext.jsx';
 import { monthGridDates } from '../../utils/monthGrid.js';
@@ -9,6 +9,8 @@ import { dateToString } from '../../utils/taskUtils.js';
 import { TAILWIND_TO_HEX, getProjectColor, taskColorToHex } from '../../utils/colorUtils.js';
 import { calculateProjectProgress } from '../../utils/projectProgress.js';
 import { getDayMarkText } from '../../utils/dayMarks.js';
+import { DAILY_PRIORITIES, dailyPriorityMeta, groupDailyTasks, isDailyPlanTask, nextDailyPriority } from '../../utils/dailyTaskPlan.js';
+import DailyTaskComposer from '../day/DailyTaskComposer.jsx';
 import {
   filterTasksByProject,
   goalBarItems,
@@ -70,13 +72,102 @@ function TaskTitle({ task, onOpen, compact = false }) {
   );
 }
 
-function ProjectBar({ bar, compact = false, onOpen, hex: hexProp }) {
+function PriorityPlanTask({ task, compact = false, onOpen, onToggle, onCyclePriority }) {
+  const done = Boolean(task.completed);
+  const meta = dailyPriorityMeta(task.priority);
+  const next = dailyPriorityMeta(nextDailyPriority(task.priority));
+  const title = task.title || '未命名任务';
+  return (
+    <div
+      data-planner-task={task.id}
+      data-task-priority={meta.key}
+      className={`group/plan flex min-w-0 rounded-md transition-colors ${meta.softRowClass} ${compact ? 'flex-col items-stretch gap-1 px-0.5 py-1 sm:flex-row sm:items-center sm:gap-0.5 sm:py-[3px]' : 'items-center gap-1 px-0.5 py-[3px]'}`}
+    >
+      <div className={`flex shrink-0 items-center ${compact ? 'gap-1 sm:gap-0.5' : 'gap-1'}`}>
+        <button
+          type="button"
+          role="checkbox"
+          aria-checked={done}
+          data-planner-toggle={task.id}
+          aria-label={`${done ? '标记为未完成' : '标记为已完成'}：${title}`}
+          title={done ? '已完成，点击恢复为未完成' : '未完成，点击勾选完成'}
+          onClick={(event) => { event.stopPropagation(); onToggle?.(task); }}
+          className={`flex shrink-0 items-center justify-center rounded-full border-2 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-1 active:scale-90 dark:focus-visible:ring-offset-gray-800 ${compact ? 'h-6 w-6 sm:h-5 sm:w-5' : 'h-6 w-6'} ${done ? 'border-blue-600 bg-blue-600 text-white' : meta.ringClass}`}
+        >
+          {done && <Check size={13} strokeWidth={3} aria-hidden="true" />}
+        </button>
+        <button
+          type="button"
+          data-planner-priority={task.id}
+          data-priority-badge={meta.key}
+          aria-label={`优先级：${meta.fullName}。点击切换为${next.fullName}`}
+          title={`${meta.fullName} · 点击切换为${next.label}`}
+          onClick={(event) => { event.stopPropagation(); onCyclePriority?.(task, next.value); }}
+          className={`flex shrink-0 items-center justify-center rounded border font-semibold transition-transform active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${meta.badgeClass} ${compact ? 'h-6 min-w-6 px-1 text-[10px] sm:h-[18px] sm:min-w-[18px] sm:px-0.5 sm:text-[9px]' : 'h-5 min-w-5 px-1 text-[10px]'} ${done ? 'saturate-[.65]' : ''}`}
+        >
+          {meta.label}
+        </button>
+      </div>
+      <button
+        type="button"
+        data-planner-task-title={task.id}
+        title={`${title} · 打开任务详情`}
+        onClick={(event) => { event.stopPropagation(); onOpen?.(task); }}
+        className={`min-w-0 truncate rounded px-0.5 text-left leading-4 transition-colors hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:hover:text-blue-300 ${compact ? 'w-full py-0.5 text-[11px] sm:w-auto sm:flex-1 sm:py-0 sm:text-[10px]' : 'flex-1 text-[11px]'} ${done ? 'text-stone-500 line-through dark:text-gray-400' : 'text-stone-800 dark:text-gray-100'}`}
+      >
+        {title}
+      </button>
+    </div>
+  );
+}
+
+function ProjectBar({ bar, compact = false, dense = false, onOpen, hex: hexProp, onRename }) {
   const { t } = useCalendarText();
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(bar.title);
   const hex = hexProp || taskColorToHex(bar.color);
   const percent = bar.progress === null ? null : Math.round(bar.progress * 100);
   const label = percent === null
     ? t('plannerCalendar.noTaskBreakdown', '未拆每日任务')
     : `${percent}%`;
+  const boxStyle = {
+    left: `calc(${bar.startIndex * 100 / 7}% + 3px)`,
+    width: `calc(${bar.span * 100 / 7}% - 6px)`,
+    top: `${bar.lane * (dense ? 16 : compact ? 22 : 26)}px`,
+    backgroundColor: hex,
+    borderColor: hex,
+    backgroundImage: 'linear-gradient(180deg, rgba(255,255,255,0.24), rgba(255,255,255,0) 55%, rgba(0,0,0,0.06))',
+  };
+  const commit = () => {
+    const next = draft.trim();
+    setEditing(false);
+    if (next && next !== bar.title) onRename?.(bar.id, next);
+    else setDraft(bar.title);
+  };
+  if (editing) {
+    return (
+      <div
+        data-planner-project-bar={bar.id}
+        data-planner-bar-editing="true"
+        className={`pointer-events-auto absolute z-30 flex items-center overflow-hidden rounded-lg border ${dense ? 'px-1 h-3.5' : 'px-2 ' + (compact ? 'h-5' : 'h-6')}`}
+        style={boxStyle}
+        onClick={(event) => event.stopPropagation()}
+      >
+        <input
+          autoFocus
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+          onBlur={commit}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') { event.preventDefault(); commit(); }
+            if (event.key === 'Escape') { setDraft(bar.title); setEditing(false); }
+          }}
+          aria-label="改长期计划的名字"
+          className="relative z-10 w-full min-w-0 bg-transparent text-[11px] font-medium text-white outline-none placeholder:text-white/60"
+        />
+      </div>
+    );
+  }
   return (
     <button
       type="button"
@@ -86,18 +177,12 @@ function ProjectBar({ bar, compact = false, onOpen, hex: hexProp }) {
       data-lane={bar.lane}
       data-bar-kind={bar.kind || 'project'}
       onClick={(event) => { event.stopPropagation(); onOpen?.(bar); }}
-      title={`${bar.title} · ${bar.startDate} → ${bar.endDate} · ${label}`}
-      className={`pointer-events-auto absolute z-10 flex items-center overflow-hidden rounded-lg border px-2 text-left
-        text-[11px] font-medium text-white ring-1 ring-black/5 shadow-sm transition-all hover:z-20 hover:-translate-y-px hover:shadow-md hover:brightness-110 active:translate-y-0
-        focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 ${compact ? 'h-5' : 'h-6'}`}
-      style={{
-        left: `calc(${bar.startIndex * 100 / 7}% + 3px)`,
-        width: `calc(${bar.span * 100 / 7}% - 6px)`,
-        top: `${bar.lane * (compact ? 22 : 26)}px`,
-        backgroundColor: hex,
-        borderColor: hex,
-        backgroundImage: 'linear-gradient(180deg, rgba(255,255,255,0.24), rgba(255,255,255,0) 55%, rgba(0,0,0,0.06))',
-      }}
+      onDoubleClick={(event) => { event.stopPropagation(); setDraft(bar.title); setEditing(true); }}
+      title={`${bar.title} · ${bar.startDate} → ${bar.endDate} · ${label}（双击改名）`}
+      className={`pointer-events-auto absolute z-10 flex items-center overflow-hidden rounded-lg border ${dense ? 'rounded px-1' : 'px-2'} text-left
+        ${dense ? 'text-[9px]' : 'text-[11px]'} font-medium text-white ring-1 ring-black/5 shadow-sm transition-all hover:z-20 hover:-translate-y-px hover:shadow-md hover:brightness-110 active:translate-y-0
+        focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 ${dense ? 'h-3.5' : compact ? 'h-5' : 'h-6'}`}
+      style={boxStyle}
     >
       {percent !== null && (
         <span
@@ -111,35 +196,34 @@ function ProjectBar({ bar, compact = false, onOpen, hex: hexProp }) {
         {bar.title}
         {bar.clippedEnd && <span className="ml-0.5">›</span>}
       </span>
-      {bar.span >= 2 && <span className="relative z-10 ml-1 hidden shrink-0 text-[10px] text-white/85 xl:inline">{label}</span>}
+      {!dense && bar.span >= 2 && <span className="relative z-10 ml-1 hidden shrink-0 text-[10px] text-white/85 xl:inline">{label}</span>}
     </button>
   );
 }
 
-function DayCell({ dateStr, inMonth, isToday, isSelected, tasks, onSelect, onOpenTask, compact, barSpace = 0, planText = '', reviewText = '', onEditMark, lit = null }) {
+function DayCell({
+  dateStr, inMonth, isToday, isSelected, tasks, onSelect, onOpenTask, onOpenComposer, onCloseComposer,
+  onCreateTask, onToggleTask, onCyclePriority, composerOpen = false, compact = false, barSpace = 0, reviewText = '', onEditMark, lit = null,
+}) {
   const { t } = useCalendarText();
   const dayNumber = Number(dateStr.slice(8, 10));
-  const visible = tasks.slice(0, compact ? 2 : MAX_DAY_TASKS);
-  const remaining = tasks.length - visible.length;
+  const dailyTasks = tasks.filter(isDailyPlanTask);
+  const groups = groupDailyTasks(dailyTasks);
+  const otherTasks = tasks.filter((task) => !isDailyPlanTask(task));
+  const visibleOthers = otherTasks.slice(0, compact ? 2 : MAX_DAY_TASKS);
+  const remaining = otherTasks.length - visibleOthers.length;
   const litKind = lit && lit.dateStr === dateStr ? lit.kind : null;
-  const markButton = (kind, filled, colorClass, label) => (
-    <button
-      type="button"
-      data-day-mark={`${kind}:${dateStr}`}
-      onClick={(event) => { event.stopPropagation(); onEditMark?.(dateStr, kind); }}
-      aria-label={label}
-      title={label}
-      className="rounded p-0.5 hover:bg-stone-100 dark:hover:bg-gray-700"
-    >
-      <span className={`block h-1.5 w-1.5 rounded-full ${colorClass} ${litKind === kind ? 'mark-lit-pop' : ''} ${filled ? 'ring-2 ring-white/70 dark:ring-gray-800' : 'opacity-0 group-hover/cell:opacity-100 max-sm:opacity-20'}`} />
-    </button>
-  );
+  const reviewState = reviewText ? 'done' : 'none';
   return (
     <div
       data-planner-day={dateStr}
       data-in-month={inMonth ? 'true' : 'false'}
       data-today={isToday ? 'true' : undefined}
-      className={`group/cell relative min-w-0 border-r border-b border-stone-200/80 transition-colors dark:border-gray-700/80
+      data-composer-open={composerOpen ? 'true' : undefined}
+      onClick={() => onSelect(dateStr)}
+      role="group"
+      aria-label={t('plannerCalendar.dayCell', '{{date}} 的日程', { date: dateStr })}
+      className={`group/cell relative flex min-w-0 cursor-pointer flex-col border-r border-b border-stone-200/80 transition-colors dark:border-gray-700/80
         ${inMonth ? 'bg-white hover:bg-blue-50/40 dark:bg-gray-800 dark:hover:bg-blue-900/10' : 'bg-stone-50/60 hover:bg-stone-100/60 dark:bg-gray-900/40 dark:hover:bg-gray-800/40'}
         ${!isSelected && isToday ? 'bg-blue-50/40 dark:bg-blue-900/15' : ''}
         ${isSelected ? 'bg-blue-50/70 ring-2 ring-inset ring-blue-500 dark:bg-blue-900/20' : ''}`}
@@ -147,7 +231,7 @@ function DayCell({ dateStr, inMonth, isToday, isSelected, tasks, onSelect, onOpe
       <div className="flex h-7 items-center gap-1 px-1.5 pt-1">
         <button
           type="button"
-          onClick={() => onSelect(dateStr)}
+          onClick={(event) => { event.stopPropagation(); onSelect(dateStr); }}
           aria-label={t('plannerCalendar.selectDay', '选择 {{date}}', { date: dateStr })}
           className="-m-0.5 flex items-center gap-1 rounded-md p-0.5 transition-colors hover:bg-stone-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:hover:bg-gray-700"
         >
@@ -157,36 +241,64 @@ function DayCell({ dateStr, inMonth, isToday, isSelected, tasks, onSelect, onOpe
           </span>
           {tasks.some((task) => task.deadline) && <Flag size={11} className="text-rose-500" aria-hidden="true" />}
         </button>
-        <span className="ml-auto flex items-center gap-0.5">
-          {markButton(
-            'plan',
-            !!planText,
-            'bg-amber-400',
-            planText
-              ? t('dayMark.planHas', '{{date}} 已有计划，点击查看', { date: dateStr })
-              : t('dayMark.planNone', '{{date}} 写计划', { date: dateStr }),
-          )}
-          {markButton(
-            'review',
-            !!reviewText,
-            'bg-rose-500',
-            reviewText
-              ? t('dayMark.reviewHas', '{{date}} 已有复盘，点击查看', { date: dateStr })
-              : t('dayMark.reviewNone', '{{date}} 写复盘', { date: dateStr }),
-          )}
+        <span className="relative z-10 ml-auto flex items-center gap-0.5">
+          <button
+            type="button"
+            data-day-mark={`review:${dateStr}`}
+            data-day-mark-state={reviewState}
+            onClick={(event) => { event.stopPropagation(); onEditMark?.(dateStr, 'review'); }}
+            aria-label={reviewState === 'done' ? '复盘：有' : '复盘：没有'}
+            title={reviewState === 'done' ? '复盘：已写 · 点击编辑' : '复盘：还没写 · 点击填写'}
+            className="rounded p-0.5 hover:bg-stone-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 dark:hover:bg-gray-700"
+          >
+            <span className={`block h-2 w-2 rounded-full transition-colors ${litKind === 'review' ? 'mark-lit-pop' : ''} ${
+              reviewState === 'done' ? 'bg-rose-500 shadow-sm' : 'bg-transparent border-2 border-rose-400'
+            }`} />
+          </button>
         </span>
       </div>
-      <div className="px-0.5 pb-1" style={{ paddingTop: barSpace + 2 }}>
-        {visible.map((task) => <TaskTitle key={task.id} task={task} onOpen={onOpenTask} compact={compact} />)}
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5 px-0.5 pb-1" style={{ paddingTop: barSpace + 6 }}>
+        {groups.map((group) => (
+          <div key={group.key} data-priority-group={group.key} role="group" aria-label={group.fullName} className="min-w-0 space-y-px">
+            {!compact && (
+              <div data-priority-group-heading={group.key} className={`flex items-center gap-1 px-1 pb-0.5 pt-0.5 text-[9px] font-semibold leading-3 tracking-wide ${group.accentTextClass}`}>
+                <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${group.dotClass}`} />
+                <span>{group.fullName}</span>
+                <span className="font-normal tabular-nums opacity-70">{group.tasks.length}</span>
+              </div>
+            )}
+            {group.tasks.map((task) => (
+              <PriorityPlanTask key={task.id} task={task} compact={compact} onOpen={onOpenTask} onToggle={onToggleTask} onCyclePriority={onCyclePriority} />
+            ))}
+          </div>
+        ))}
+        {visibleOthers.map((task) => <TaskTitle key={task.id} task={task} onOpen={onOpenTask} compact={compact} />)}
         {remaining > 0 && (
           <button
             type="button"
-            onClick={() => onSelect(dateStr)}
-            className="ml-1.5 rounded px-1 py-0.5 text-[10px] font-medium text-blue-600 hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-900/20"
+            onClick={(event) => { event.stopPropagation(); onSelect(dateStr); }}
+            className="ml-1.5 rounded px-1 py-0.5 text-left text-[10px] font-medium text-blue-600 hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-900/20"
           >
             {t('plannerCalendar.moreTasks', '还有 {{count}} 条', { count: remaining })}
           </button>
         )}
+        <div className="mt-auto pt-0.5">
+          {composerOpen ? (
+            <DailyTaskComposer variant="cell" dateStr={dateStr} onCreate={onCreateTask} onCancel={onCloseComposer} />
+          ) : (
+            <button
+              type="button"
+              data-planner-add-task={dateStr}
+              aria-label={`在 ${dateStr} 添加任务`}
+              title="在此日期直接录入任务"
+              onClick={(event) => { event.stopPropagation(); onOpenComposer?.(dateStr); }}
+              className={`flex w-full items-center justify-center gap-0.5 rounded-md border border-dashed border-stone-300/90 text-stone-500 transition-colors hover:border-blue-400 hover:bg-blue-50 hover:text-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:border-gray-600 dark:text-gray-400 dark:hover:border-blue-500 dark:hover:bg-blue-900/20 dark:hover:text-blue-200 ${compact ? 'min-h-6 px-0.5 py-0.5 text-[10px]' : 'min-h-7 px-1 py-1 text-[11px]'}`}
+            >
+              <Plus size={compact ? 10 : 12} aria-hidden="true" />
+              <span>{compact ? '添加' : '添加任务'}</span>
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );
@@ -194,12 +306,12 @@ function DayCell({ dateStr, inMonth, isToday, isSelected, tasks, onSelect, onOpe
 
 export default function PlannerCalendar({ year, month, itemsForDate, compact = false, onSelectDay, marks = { plan: {}, review: {} }, onEditMark, lit = null }) {
   const { t, language } = useCalendarText();
-  const { selectedDate, goToDate, openMobileEditTask, tasks, unscheduledTasks, weekStartDay = 1 } = useDayPlannerCtx();
+  const { selectedDate, goToDate, openMobileEditTask, tasks, unscheduledTasks, weekStartDay = 1, addDailyTask, updateDailyTaskPriority, toggleComplete } = useDayPlannerCtx();
   const {
     projects = [], goals = [], goalsProjectsEnabled, setPlannerProjectId,
     setGoalsDashboardFocusId, setGoalsDashboardFocusProjectId,
     setGoalsDashboardFocusTab, setDesktopSpace, isVisibleForUser,
-    calendarFocusProjectId,
+    calendarFocusProjectId, updateProject,
   } = useFeaturesCtx();
   const todayStr = dateToString(new Date());
   const selectedStr = dateToString(selectedDate);
@@ -230,6 +342,22 @@ export default function PlannerCalendar({ year, month, itemsForDate, compact = f
   // 按月查看：本月有交集的计划、任务统计、按计划筛选。筛选只影响本组件，
   // 不改全局 projectFilter，避免联动到时间线等其他视图。
   const [filterProjectId, setFilterProjectId] = useState(null);
+  // 哪一格正展开内联录入框；状态只在本月历里，不触发弹窗或全局日期跳转。
+  const [composerDate, setComposerDate] = useState(null);
+  useEffect(() => { setComposerDate(null); }, [year, month]);
+  const [showBars, setShowBars] = useState(() => {
+    try {
+      const v = localStorage.getItem('day-planner-show-project-bars');
+      return v === null ? true : v === '1';
+    } catch { return true; }
+  });
+  const toggleBars = () => {
+    setShowBars((prev) => {
+      const next = !prev;
+      try { localStorage.setItem('day-planner-show-project-bars', next ? '1' : '0'); } catch { /* 忽略隐私模式写入失败 */ }
+      return next;
+    });
+  };
   // 从计划卡片「在日历中查看」过来时，自动只看这个计划。
   useEffect(() => {
     if (calendarFocusProjectId) setFilterProjectId(calendarFocusProjectId);
@@ -296,6 +424,18 @@ export default function PlannerCalendar({ year, month, itemsForDate, compact = f
             >
               {t('plannerCalendar.filterAll', '全部')}
             </button>
+            <button
+              type="button"
+              data-month-bars-toggle
+              aria-pressed={showBars}
+              onClick={toggleBars}
+              title={showBars ? t('plannerCalendar.hideBars', '隐藏长期计划') : t('plannerCalendar.showBars', '显示长期计划')}
+              className={`shrink-0 rounded-full border px-2.5 py-1 shadow-sm transition-all hover:shadow ${showBars
+                ? 'border-stone-300 bg-white/70 text-stone-600 dark:border-gray-600 dark:bg-transparent dark:text-gray-300'
+                : 'border-stone-300 bg-stone-100 text-stone-400 line-through dark:border-gray-600 dark:bg-gray-800 dark:text-gray-500'}`}
+            >
+              {t('plannerCalendar.barsToggle', '长期计划')}
+            </button>
             {monthProjects.map((project) => {
               const progress = calculateProjectProgress(project.id, allTasks);
               const pct = progress === null ? null : Math.round(progress * 100);
@@ -343,7 +483,7 @@ export default function PlannerCalendar({ year, month, itemsForDate, compact = f
         <div className="flex min-h-full flex-col">
         {weeks.map((week) => {
           const layout = layoutWeekProjectBars(barItems, week.dates, {
-            maxLanes: compact ? 2 : 3,
+            maxLanes: 8,
             tasks: scopedTasks,
             progressFor: (item, allTasks) => item.kind === 'goal'
               ? goalProgress(item, visibleProjects, allTasks)
@@ -352,24 +492,35 @@ export default function PlannerCalendar({ year, month, itemsForDate, compact = f
               ? (item.color || 'bg-blue-500')
               : getProjectColor(item, goalsById[item.goalId]),
           });
+          const dense = layout.laneCount > 3;
+          const laneH = dense ? 16 : compact ? 22 : 26;
+          const bandH = showBars ? layout.laneCount * laneH : 0;
           return (
             <section
               key={week.dates[0]}
               data-planner-week={week.dates[0]}
               className="relative grid grid-cols-7 border-b border-stone-200 dark:border-gray-700"
-              style={{ minHeight: `${104 + layout.laneCount * (compact ? 22 : 26)}px`, flex: `${1 + layout.laneCount * 0.35} 1 0` }}
+              style={{ minHeight: `${92 + bandH}px`, flex: `${1 + bandH * 0.2} 1 0` }}
             >
-              <div className="pointer-events-none absolute left-0 right-0 z-10" style={{ top: 30, height: layout.laneCount * (compact ? 22 : 26) }}>
+              {showBars && (
+              <div
+                data-planner-bars-band
+                className="pointer-events-none absolute left-0 right-0 z-10 border-b border-dashed border-stone-300/70 bg-stone-100/60 dark:border-gray-600/70 dark:bg-gray-900/40"
+                style={{ top: 30, height: bandH }}
+              >
                 {layout.bars.map((bar) => (
                   <ProjectBar
                     key={`${bar.kind}-${bar.id}`}
                     bar={bar}
                     compact={compact}
+                    dense={dense}
                     onOpen={openBar}
                     hex={bar.kind === 'project' ? projectHexById[bar.id] : undefined}
+                    onRename={bar.kind === 'project' ? (id, title) => updateProject?.(id, { title }) : undefined}
                   />
                 ))}
               </div>
+              )}
               {layout.hidden > 0 && (
                 <span className="absolute right-1 top-1 z-20 rounded bg-stone-100 px-1 text-[10px] text-stone-500 dark:bg-gray-700 dark:text-gray-300">
                   {t('plannerCalendar.hiddenProjects', '另有 {{count}} 个长期计划', { count: layout.hidden })}
@@ -386,6 +537,14 @@ export default function PlannerCalendar({ year, month, itemsForDate, compact = f
                   })
                   // 按月查看时按计划收窄：只看该计划的任务，独立任务暂不显示。
                   .filter((task) => !activeFilter || (task.projectId && String(task.projectId) === String(activeFilter)));
+                // 计划任务以 tasks 为唯一事实源：即使某天的显示模型暂未包含它（例如刚完成的全天任务），也直接补进所属日期格。
+                const seenIds = new Set(merged.map((task) => String(task.id)));
+                for (const task of scopedTasks) {
+                  if (isDailyPlanTask(task) && task.date === cell.dateStr && !seenIds.has(String(task.id))) {
+                    merged.push(task);
+                    seenIds.add(String(task.id));
+                  }
+                }
                 return (
                   <DayCell
                     key={cell.dateStr}
@@ -396,9 +555,14 @@ export default function PlannerCalendar({ year, month, itemsForDate, compact = f
                     tasks={merged}
                     onSelect={selectDay}
                     onOpenTask={(task) => openMobileEditTask?.(task, !task.date)}
+                    onOpenComposer={setComposerDate}
+                    onCloseComposer={() => setComposerDate(null)}
+                    composerOpen={composerDate === cell.dateStr}
+                    onCreateTask={addDailyTask}
+                    onToggleTask={(task) => toggleComplete?.(task.id, false)}
+                    onCyclePriority={(task, nextPriority) => updateDailyTaskPriority?.(task.id, nextPriority)}
                     compact={compact}
-                    barSpace={layout.laneCount * (compact ? 22 : 26)}
-                    planText={getDayMarkText(marks.plan, cell.dateStr)}
+                    barSpace={bandH}
                     reviewText={getDayMarkText(marks.review, cell.dateStr)}
                     onEditMark={onEditMark}
                     lit={lit}
@@ -421,14 +585,16 @@ export default function PlannerCalendar({ year, month, itemsForDate, compact = f
           <span className="shrink-0">{t('plannerCalendar.longTermHint', '彩色横条是长期计划，点上方计划名可只查看它')}</span>
         ) : null}
         <span data-planner-legend className="ml-auto flex shrink-0 items-center gap-2">
-          <span>{t('dayMark.legendTask', '文字=任务')}</span>
-          <span className="flex items-center gap-1">
-            <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
-            {t('dayMark.legendPlan', '计划')}
-          </span>
-          <span className="flex items-center gap-1">
-            <span className="h-1.5 w-1.5 rounded-full bg-rose-500" />
-            {t('dayMark.legendReview', '复盘')}
+          <span className="font-medium">优先级</span>
+          {DAILY_PRIORITIES.map((entry) => (
+            <span key={entry.key} className="flex items-center gap-1">
+              <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${entry.dotClass}`} />
+              {entry.label}
+            </span>
+          ))}
+          <span className="ml-1 flex items-center gap-1">
+            <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-rose-500" />
+            复盘
           </span>
         </span>
       </div>

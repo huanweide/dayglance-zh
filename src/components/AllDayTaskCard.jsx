@@ -8,6 +8,7 @@ import { renderTitle, hasNotesOrSubtasks, isLinkOnlyTask, openNoteAction, NoteIc
 import LastGlanceBadge from './LastGlanceBadge.jsx';
 import UserAssignmentBadge from './UserAssignmentBadge.jsx';
 import { extractWikilinks, stripWikilinks } from '../utils/taskUtils.js';
+import { taskProgress } from '../utils/taskProgress.js';
 import TaskTitleRenameField from './TaskTitleRenameField.jsx';
 import { cardDoubleClickHandler } from '../utils/cardDoubleClick.js';
 import NotesSubtasksPanel from './NotesSubtasksPanel.jsx';
@@ -248,6 +249,21 @@ const AllDayTaskCard = ({ task, fillWidth = true }) => {
               </button>
             ) : null}
           </div>
+          {!task.completed && (() => {
+            const p = taskProgress(task);
+            const hasSubtasks = p.total > 0;
+            if (!hasSubtasks && p.remainingPct === null) return null;
+            const label = [hasSubtasks ? `${p.done}/${p.total}` : null, p.remainingPct !== null ? `剩 ${p.remainingPct}%` : null]
+              .filter(Boolean).join(' · ');
+            return (
+              <div className="mt-1 flex items-center gap-2" title={label}>
+                <div className="h-1 flex-1 rounded-full bg-white/25 overflow-hidden">
+                  <div className="h-full rounded-full bg-white/80 transition-all" style={{ width: `${p.completionPct}%` }} />
+                </div>
+                <span className="text-[10px] text-white/85 tabular-nums flex-shrink-0">{label}</span>
+              </div>
+            );
+          })()}
           {goalsProjectsEnabled && task.projectId && (() => {
             const proj = projects.find(p => p.id === task.projectId);
             if (!proj) return null;

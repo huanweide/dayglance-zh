@@ -1,49 +1,40 @@
-import { useState, useEffect } from 'react';
-import { writeItem } from '../utils/storageWrites.js';
+/**
+ * 本 fork：所有新手引导全部关闭（2026-12-12，斯瑞要求）。
+ *
+ * 欢迎页、入门清单、以及各处「第一次做某事」的提示效果都不再出现：
+ * 这里直接返回「已全部完成」的只读状态，组件照常读、写入调用变空操作。
+ * 原实现（localStorage 键 gettingStartedDismissed / onboardingProgress）保留在
+ * git 历史里，需要恢复时从这个文件找回。
+ */
 
-const useOnboarding = () => {
-  // Onboarding state - start false, set true after data loads if zero tasks
-  const [showWelcome, setShowWelcome] = useState(false);
-  const [gettingStartedDismissed, setGettingStartedDismissed] = useState(() => {
-    return localStorage.getItem('gettingStartedDismissed') === 'true';
-  });
-  const [onboardingComplete, setOnboardingComplete] = useState(false); // Session-only: user clicked "I'm Good to Go"
-  const [onboardingProgress, setOnboardingProgress] = useState(() => {
-    const saved = localStorage.getItem('onboardingProgress');
-    return saved ? JSON.parse(saved) : {
-      hasAddedInboxTask: false,
-      hasAddedScheduledTask: false,
-      hasDraggedToTimeline: false,
-      hasAddedDeadline: false,
-      hasSetPriority: false,
-      hasAddedNotes: false,
-      hasUsedTags: false,
-      hasUsedActionButtons: false,
-      hasCompletedTask: false,
-      hasSetupSync: false,
-      hasCreatedRecurring: false,
-      hasSetupRoutines: false,
-      hasUsedFocusMode: false,
-      hasEnabledOptionalFeature: false,
-    };
-  });
+const ALL_DONE = Object.freeze({
+  hasAddedInboxTask: true,
+  hasAddedScheduledTask: true,
+  hasDraggedToTimeline: true,
+  hasAddedDeadline: true,
+  hasSetPriority: true,
+  hasAddedNotes: true,
+  hasUsedTags: true,
+  hasUsedActionButtons: true,
+  hasCompletedTask: true,
+  hasSetupSync: true,
+  hasCreatedRecurring: true,
+  hasSetupRoutines: true,
+  hasUsedFocusMode: true,
+  hasEnabledOptionalFeature: true,
+});
 
-  useEffect(() => {
-    if (gettingStartedDismissed) {
-      writeItem('gettingStartedDismissed', 'true');
-    }
-  }, [gettingStartedDismissed]);
+const noop = () => {};
 
-  useEffect(() => {
-    writeItem('onboardingProgress', JSON.stringify(onboardingProgress));
-  }, [onboardingProgress]);
-
-  return {
-    showWelcome, setShowWelcome,
-    gettingStartedDismissed, setGettingStartedDismissed,
-    onboardingComplete, setOnboardingComplete,
-    onboardingProgress, setOnboardingProgress,
-  };
-};
+const useOnboarding = () => ({
+  showWelcome: false,
+  setShowWelcome: noop,
+  gettingStartedDismissed: true,
+  setGettingStartedDismissed: noop,
+  onboardingComplete: true,
+  setOnboardingComplete: noop,
+  onboardingProgress: ALL_DONE,
+  setOnboardingProgress: noop,
+});
 
 export default useOnboarding;

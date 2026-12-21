@@ -15,6 +15,7 @@ import { formatDuration } from '../utils/formatDuration.js';
 import { aiFeatureOn } from '../ai.js';
 import { weeklyFrameInstances } from '../utils/weeklyFrameInstances.js';
 import { isOnHold } from '../utils/projectStatus.js';
+import { completionTotals, readCompletionEvents } from '../utils/completionLog.js';
 
 const WeeklyReviewModal = () => {
   const {
@@ -58,6 +59,10 @@ const WeeklyReviewModal = () => {
   const unscheduledTasks = allUnscheduledTasks.filter(isVisibleForUser);
   const goals = allGoals.filter(isVisibleForUser);
   const projects = allProjects.filter(isVisibleForUser);
+
+  // 长期记录：只读汇总，不参与上面的周统计。
+  const completionTotalsNow = completionTotals();
+  const recentCompletions = readCompletionEvents().filter(ev => !ev.revert).slice(-5).reverse();
 
         // Compute rolling 7-day boundaries
         const today = new Date();
@@ -496,17 +501,17 @@ const WeeklyReviewModal = () => {
         );
 
         return (
-          <div className="fixed inset-0 z-50 flex flex-col justify-end items-start" style={!isMobile ? { width: '320px' } : undefined} onClick={() => { setShowWeeklyReview(false); setMobileReviewPage(0); setWeeklyAISummary(null); setWeeklyAIError(''); }}>
+          <div className={`fixed inset-0 z-50 flex ${isMobile ? 'flex-col justify-end items-start' : 'items-center justify-center p-6'}`} onClick={() => { setShowWeeklyReview(false); setMobileReviewPage(0); setWeeklyAISummary(null); setWeeklyAIError(''); }}>
             <div className="bg-black/30 absolute inset-0" />
             <div
-              className={`relative ${cardBg} rounded-t-2xl shadow-xl max-h-[85vh] flex flex-col w-full`}
+              className={`relative ${cardBg} shadow-xl flex flex-col ${isMobile ? 'rounded-t-2xl max-h-[85vh] w-full' : 'rounded-2xl w-[min(1100px,92vw)] h-[88vh]'}`}
               style={{ paddingBottom: isMobile ? 'calc(1rem + env(safe-area-inset-bottom, 0px))' : '1rem' }}
               onClick={(e) => e.stopPropagation()}
             >
-              {/* Handle */}
-              <div className="flex justify-center pt-3 pb-1">
+              {/* Handle — 手机上才是抽屉，桌面上是整页 */}
+              {isMobile && <div className="flex justify-center pt-3 pb-1">
                 <div className={`w-10 h-1 rounded-full ${darkMode ? 'bg-gray-600' : 'bg-stone-300'}`} />
-              </div>
+              </div>}
               {/* Header */}
               <div className="flex items-center justify-between px-4 py-3">
                 <div className="flex items-center gap-2">
@@ -603,6 +608,28 @@ const WeeklyReviewModal = () => {
                       )}
                     </>
                   )}
+
+                  {/* 长期记录：本月 / 今年 / 累计，和最近五条 */}
+                  <div className="mb-3">
+                    <h4 className={`text-xs font-semibold uppercase ${textSecondary} tracking-wider mb-2`}>长期记录</h4>
+                    <div className="grid grid-cols-3 gap-3 mb-2">
+                      <StatCard value={completionTotalsNow.thisMonth} label="本月完成" />
+                      <StatCard value={completionTotalsNow.thisYear} label="今年完成" icon={<CalendarDays size={16} className="text-blue-400" />} />
+                      <StatCard value={completionTotalsNow.all} label="累计完成" icon={<Trophy size={16} className="text-yellow-400" />} />
+                    </div>
+                    {recentCompletions.length > 0 ? (
+                      <ul className={`text-xs ${textSecondary} space-y-1`}>
+                        {recentCompletions.map((ev) => (
+                          <li key={ev.id} className="flex items-center justify-between gap-2">
+                            <span className="truncate">{ev.title || '未命名任务'}</span>
+                            <span className="shrink-0 opacity-60">{ev.at.slice(0, 10)}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className={`text-xs ${textSecondary} italic`}>还没有完成记录，勾掉第一个任务就会有。</p>
+                    )}
+                  </div>
 
                   {/* Habits — collapsible, default collapsed */}
                   {habitsEnabled && habitStats.length > 0 && (

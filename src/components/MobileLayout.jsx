@@ -635,13 +635,14 @@ const MobileLayout = () => {
             )}
 
             {mobileActiveTab === 'goals' && (
-              <div className={`${cardBg} border-b ${borderClass} sticky top-0 z-30`}>
+              <div className={`${cardBg} border-b ${borderClass} sticky top-0 z-30 relative`}>
                 {/* Title only: creating things is the tab's FAB (GoalDashboard),
                     as in the desktop space; Add Area lives in Manage Areas. */}
                 <div className="px-4 py-3">
                   <h2 className={`font-bold text-lg ${textPrimary} flex items-center gap-2`}>
                     <GitBranch size={20} className="text-blue-500" /> {t('goals.dashboardTitle')}
                   </h2>
+                  <button onClick={() => setMobileActiveTab('timeline')} className={`absolute right-3 top-3 text-xs px-2 py-1 rounded-lg ${hoverBg}`}>返回日历</button>
                 </div>
               </div>
             )}
@@ -658,6 +659,16 @@ const MobileLayout = () => {
               <div className={`${cardBg} border-b ${borderClass} sticky top-0 z-30`}>
                 <div className="relative flex items-center justify-center px-4 py-3">
                   <Wordmark className="text-3xl" darkMode={darkMode} />
+                  {goalsProjectsEnabled && (
+                    <button
+                      onClick={() => setMobileActiveTab('goals')}
+                      className={`absolute left-3 p-2.5 rounded-lg ${hoverBg} active:bg-black/10 dark:active:bg-white/10 transition-colors`}
+                      title="目标与项目"
+                      aria-label="目标与项目"
+                    >
+                      <GitBranch size={22} className={textSecondary} />
+                    </button>
+                  )}
                   {/* Touch entry to the Day Dial — mirrors the desktop header
                       button; the wordmark stays centered, the dial sits in the
                       header's empty right flank. */}

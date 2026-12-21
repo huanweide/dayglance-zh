@@ -33,7 +33,7 @@ const MobileTabBar = () => {
   const hasOverdueGoal = activeGoals.some(overdue) || (goalsProjectsEnabled && (projects || []).some(p =>
     p.status !== 'archived' && !p.archived && !isOnHold(p) && isVisibleForUser(p) && overdue(p)));
 
-  const tabCount = 4 + (goalsProjectsEnabled ? 1 : 0);
+  const tabCount = 4;
   const showLabels = tabCount <= 5;
   const iconSize = showLabels ? 20 : 22;
 
@@ -69,6 +69,9 @@ const MobileTabBar = () => {
         >
           <div className="relative">
             <Calendar size={iconSize} />
+            {hasOverdueGoal && (
+              <span className="absolute -top-1.5 -right-2.5 bg-red-600 text-white text-[9px] font-bold min-w-[16px] h-4 flex items-center justify-center rounded-full px-1" title="有目标或项目已过期">!</span>
+            )}
             {(() => {
               const nowMin = currentTime.getHours() * 60 + currentTime.getMinutes();
               const overdueCount = todayAgenda.filter(t => {
@@ -103,25 +106,6 @@ const MobileTabBar = () => {
           </div>
           {showLabels && <span className="text-[10px] font-medium">{t('settings.inbox')}</span>}
         </button>
-        {goalsProjectsEnabled && (
-        <button
-          onClick={() => {
-            setMobileActiveTab('goals');
-            setMobileSettingsView('main');
-          }}
-          className={`flex flex-col items-center justify-center ${showLabels ? 'gap-0.5' : ''} flex-1 h-full ${mobileActiveTab === 'goals' ? 'text-blue-500' : textSecondary}`}
-        >
-          <div className="relative">
-            <GitBranch size={iconSize} />
-            {goalsCount > 0 && (
-              <span className={`absolute -top-1.5 -right-2.5 text-white text-[9px] font-bold min-w-[16px] h-4 flex items-center justify-center rounded-full px-1 ${hasOverdueGoal ? 'bg-red-600' : 'bg-blue-600'}`}>
-                {goalsCount > 9 ? '9+' : goalsCount}
-              </span>
-            )}
-          </div>
-          {showLabels && <span className="text-[10px] font-medium">{t('goals.dashboardTitle', '计划')}</span>}
-        </button>
-        )}
         <button
           onClick={() => {
             setMobileActiveTab('settings');

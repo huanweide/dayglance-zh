@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDownNarrowWide, ArrowDownToLine, ArrowLeft, Eye, EyeOff, PanelRightClose, PanelRightOpen, Plus, X, Zap } from 'lucide-react';
+import { ArrowDownNarrowWide, ArrowDownToLine, ArrowLeft, Eye, EyeOff, PanelRightClose, PanelRightOpen, Pencil, Plus, Trash2, X, Zap } from 'lucide-react';
 import { useDayPlannerCtx } from '../../context/DayPlannerContext.jsx';
 import { useFeaturesCtx } from '../../context/FeaturesContext.jsx';
 import { useTranslation } from 'react-i18next';
@@ -63,7 +63,7 @@ const ProjectPlanner = ({ project, onClose, initialHyperglanceOpen = false }) =>
     recurringTasks,
     openMobileEditTask, scheduleTaskAtNextSlot, showAddTask,
   } = useDayPlannerCtx();
-  const { goals, updateProject, isVisibleForUser } = useFeaturesCtx();
+  const { goals, updateProject, deleteProject, isVisibleForUser } = useFeaturesCtx();
   const { t } = useTranslation();
 
   const parentGoal = project.goalId ? goals.find(g => g.id === project.goalId) : null;
@@ -81,6 +81,19 @@ const ProjectPlanner = ({ project, onClose, initialHyperglanceOpen = false }) =>
   });
   const saveNotes = notesState.save;
   const [quickAddTitle, setQuickAddTitle] = useState('');
+  const [renaming, setRenaming] = useState(false);
+  const [nameDraft, setNameDraft] = useState(project.title || '');
+  const commitRename = () => {
+    const next = nameDraft.trim();
+    setRenaming(false);
+    if (next && next !== project.title) updateProject(project.id, { title: next });
+    else setNameDraft(project.title || '');
+  };
+  const removeProject = () => {
+    if (!window.confirm('删除这个长期计划？它下面的任务会保留，但会和它脱钩。')) return;
+    deleteProject(project.id);
+    onClose?.();
+  };
   // The task just quick-added (to the top), offering "Send to bottom" for a
   // short while after; cleared by the timer or a newer add.
   const [justAdded, setJustAdded] = useState(null);
@@ -461,9 +474,30 @@ const ProjectPlanner = ({ project, onClose, initialHyperglanceOpen = false }) =>
           style={{ backgroundImage: `linear-gradient(${hexToRgba(projectHex, darkMode ? 0.12 : 0.07)}, ${hexToRgba(projectHex, darkMode ? 0.12 : 0.07)})` }}
         >
           <div className="flex-1 flex flex-col min-w-0">
-            <span className={`text-base font-semibold ${textPrimary} truncate`}>{project.title}</span>
+            {renaming ? (
+              <input
+                autoFocus
+                value={nameDraft}
+                onChange={(e) => setNameDraft(e.target.value)}
+                onBlur={commitRename}
+                onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); commitRename(); } if (e.key === 'Escape') { setNameDraft(project.title || ''); setRenaming(false); } }}
+                aria-label="长期计划名字"
+                data-planner-name-input
+                className={`w-full rounded border px-1 py-0.5 text-base font-semibold ${borderClass} ${cardBg} ${textPrimary} outline-none focus:ring-2 focus:ring-blue-400`}
+              />
+            ) : (
+              <button
+                type="button"
+                onDoubleClick={() => { setNameDraft(project.title || ''); setRenaming(true); }}
+                onClick={() => { setNameDraft(project.title || ''); setRenaming(true); }}
+                title="点一下改名"
+                className={`truncate text-left text-base font-semibold ${textPrimary}`}
+              >
+                {project.title}
+              </button>
+            )}
             <span className={`text-xs ${textSecondary}`}>
-              {parentGoal ? parentGoal.title : t('planner.standaloneProject', 'Standalone project')} · Planner
+              {parentGoal ? parentGoal.title : t('planner.standaloneProject', '独立项目')}
               {targetDateInfo && (
                 <>
                   {' · '}
@@ -534,7 +568,7 @@ const ProjectPlanner = ({ project, onClose, initialHyperglanceOpen = false }) =>
               title={hyperOpen ? t('planner.hideHyperglance') : t('planner.showHyperglance')}
             >
               <Zap size={13} className={hyperOn ? 'text-yellow-400' : undefined} />
-              <span data-planner-hyperglance-label className={isMobile ? 'hidden min-[400px]:inline' : undefined}>hyperGLANCE</span>
+              <span data-planner-hyperglance-label="true" className={isMobile ? 'hidden min-[400px]:inline' : undefined}>专注模式</span>
               {hyperOn && (
                 <span data-planner-hyperglance-on className="text-[10px] px-1.5 py-0.5 rounded-full bg-yellow-400/20 text-yellow-400 font-semibold">ON</span>
               )}
@@ -553,6 +587,28 @@ const ProjectPlanner = ({ project, onClose, initialHyperglanceOpen = false }) =>
                 {t('task.notes', 'Notes')}
               </button>
             )}
+            <button
+              type="button"
+              onClick={() => { setNameDraft(project.title || ''); setRenaming(true); }}
+              data-planner-rename
+              aria-label="重命名这个长期计划"
+              title="改名"
+              className={`flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium ${hoverBg} ${textSecondary} transition-colors`}
+            >
+              <Pencil size={13} />
+              <span className={isMobile ? 'hidden' : undefined}>改名</span>
+            </button>
+            <button
+              type="button"
+              onClick={removeProject}
+              data-planner-delete
+              aria-label="删除这个长期计划"
+              title="删除"
+              className={`flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium ${hoverBg} text-stone-400 transition-colors hover:text-red-500`}
+            >
+              <Trash2 size={13} />
+              <span className={isMobile ? 'hidden' : undefined}>删除</span>
+            </button>
           </div>
           <button
             onClick={closePlanner}

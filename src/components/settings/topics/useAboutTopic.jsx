@@ -81,24 +81,7 @@ export default function useAboutTopic() {
             {typeof __BUILD_TIMESTAMP__ !== 'undefined' ? ` · ${new Date(__BUILD_TIMESTAMP__).toLocaleString()}` : ''}
           </p>
           <HelpLinks textSecondary={textSecondary} />
-          {/* What the Help & Feedback dialog held besides the links: the
-              Getting Started checklist's switch and local storage use. */}
-          <SettingsCard
-            cardId="gettingStarted"
-            icon={ListChecks}
-            title={t('app.gettingStartedChecklist')}
-            hint={t('app.gettingStartedChecklistHint')}
-            checked={!gettingStartedDismissed}
-            onToggle={(on) => {
-              if (on) {
-                localStorage.removeItem('gettingStartedDismissed');
-                setGettingStartedDismissed(false);
-              } else {
-                setGettingStartedDismissed(true);
-              }
-            }}
-            darkMode={darkMode} textPrimary={textPrimary} textSecondary={textSecondary} borderClass={borderClass}
-          />
+          {/* 本 fork：新手清单已关闭，这里不再放开关。 */}
           {(() => {
             const usage = getStorageUsage();
             const warn = usage.totalBytes > 4 * 1024 * 1024;

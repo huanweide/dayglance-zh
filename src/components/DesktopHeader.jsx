@@ -15,6 +15,9 @@ import { useSyncCtx } from '../context/SyncContext.jsx';
 import { runSyncNow } from '../utils/syncNowAction.js';
 import { useFeaturesCtx } from '../context/FeaturesContext.jsx';
 
+// 本 fork：隐藏 Obsidian 同步按钮（设置里的 Obsidian 段也已隐藏）。
+const SHOW_OBSIDIAN = false;
+
 const DesktopHeader = () => {
   const {
     headerDays, visibleDates,
@@ -302,7 +305,7 @@ const DesktopHeader = () => {
             }`} />
           </button>
           )}
-          {obsidianConfig?.enabled && (
+          {SHOW_OBSIDIAN && obsidianConfig?.enabled && (
             <button
               // Red (a failed sync or a lost vault) opens Obsidian's settings,
               // where the reason and the fix are; otherwise it syncs.

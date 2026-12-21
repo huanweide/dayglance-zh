@@ -107,7 +107,8 @@ describe('DesktopHeader layout', () => {
     expect(html).toContain('28°C');
     expect(html).toContain('title="MCP"');
     expect(html).toContain('settings.cloudSync');
-    expect(html).toContain('settings.obsidian');
+    // 本 fork 隐藏 Obsidian 同步按钮（设置里的 Obsidian 段也隐藏）。
+    expect(html).not.toContain('settings.obsidian');
     expect(html).toContain('settings.viewCalendarDay');
     expect(html).toContain('height:80px');
   });

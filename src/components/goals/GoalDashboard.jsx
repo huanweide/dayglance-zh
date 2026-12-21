@@ -3233,6 +3233,8 @@ const GoalDashboard = ({ embedded = false, desktop = false, isActive = false, in
         periodKey={roadmapPeriod}
         onPeriodChange={setRoadmapPeriod}
         showRange={!desktop}
+        standaloneProjects={activeProjects.filter((p) => !p.goalId)}
+        onSelectProject={(id) => onEditProject?.(activeProjects.find((p) => p.id === id))}
       />
       {selectedRoadmapGoal && (
         <GoalDetailPanel

@@ -1,3 +1,4 @@
+import { logCompletion, revertCompletion } from '../utils/completionLog.js';
 import { cleanTitle } from '../utils/suggestionParser.js';
 import { toInboxCopy } from '../utils/inboxMove.js';
 import { stripBucketId } from '../utils/bucketList.js';
@@ -19,6 +20,7 @@ import { removeTagFromTitle } from '../utils/tagManager.js';
 import { withOccurrenceSubtask } from '../utils/recurringSubtasks.js';
 import { readDefaultTaskDuration } from '../utils/defaultTaskDuration.js';
 import { reopenTask } from '../utils/referentialIntegrity.js';
+import { createDailyPlanTask, dailyPriorityMeta, dailyPriorityValue, isDailyPlanTask } from '../utils/dailyTaskPlan.js';
 
 // Strip a specific tag (e.g. "#obsidian") from a title string, by the tag
 // manager's rule: the whole tag only, so `#obsidian/inbox` or `#obsidian-x`
@@ -517,7 +519,16 @@ export default function useTaskActions({
       ? !!recurringTasks.find(t => t.id === recurringRef.templateId)?.completedDates?.includes(recurringRef.dateStr)
       : !!(fromInbox ? unscheduledTasks : tasks).find(t => t.id === id)?.completed;
     const said = pushUndo({ key: wasDone ? 'uncompleted' : 'completed', taskId: id });
-    playUISound('tick');
+    const logTask = recurringRef
+      ? recurringTasks.find(t => t.id === recurringRef.templateId)
+      : (fromInbox ? unscheduledTasks : tasks).find(t => t.id === id);
+    if (logTask) {
+      if (wasDone) revertCompletion(id);
+      else logCompletion({ ...logTask, id });
+    }
+
+    // Completing earns the rising shimmer; un-completing keeps the neutral tick.
+    playUISound(wasDone ? 'tick' : 'spotlight');
     triggerHaptic('medium');
     if (typeof id === 'string' && id.startsWith('recurring-')) {
       const { templateId, dateStr } = parseRecurringId(id);
@@ -1034,6 +1045,29 @@ export default function useTaskActions({
     }));
   };
 
+  /** 在日期格里直接创建一条计划任务；只写现有 tasks，不经过添加弹窗。 */
+  const addDailyTask = ({ title, date, priority } = {}) => {
+    const task = createDailyPlanTask({ title, date, priority });
+    if (!task) return null;
+    pushUndo?.({ key: 'added', title: task.title });
+    setTasks((prev) => [...prev, task]);
+    playUISound?.('pop');
+    try { triggerHaptic('light'); } catch { /* 非原生环境没有振动反馈 */ }
+    return task;
+  };
+
+  /** 只改统一任务里的 priority，组别、颜色随之更新；不碰收件箱副本。 */
+  const updateDailyTaskPriority = (id, priority) => {
+    const next = dailyPriorityValue(priority);
+    const current = (tasks || []).find((task) => task.id === id);
+    if (next === null || !current || !isDailyPlanTask(current) || current.priority === next) return false;
+    pushUndo?.({ key: 'priority', taskId: id });
+    const meta = dailyPriorityMeta(next);
+    setTasks((prev) => prev.map((task) => (task.id === id ? { ...task, priority: next, color: meta.taskColor } : task)));
+    playUISound?.('click');
+    return true;
+  };
+
   return {
     // Deadline
     setDeadline,
@@ -1041,10 +1075,12 @@ export default function useTaskActions({
     clearDeadline,
     // Create
     addTask,
+    addDailyTask,
     openNewTaskForm,
     openNewAllDayTask,
     openNewInboxTask,
     // Update
+    updateDailyTaskPriority,
     changeTaskColor,
     setTaskEnergy,
     updateTaskNotes,

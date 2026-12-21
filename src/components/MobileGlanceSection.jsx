@@ -1,5 +1,7 @@
 import React, { useRef, useState } from 'react';
 import TaskStarButton from './TaskStarButton.jsx';
+import TodayPlanPanel from './TodayPlanPanel.jsx';
+import { tasksForDailyPlanDate } from '../utils/dailyTaskPlan.js';
 import TimeRange from './TimeRange.jsx';
 import ContinuesFrom from './ContinuesFrom.jsx';
 import { agendaItemSpan } from '../utils/todayAgenda.js';
@@ -210,6 +212,8 @@ const MobileGlanceSection = () => {
     <McpBoltButton mcp={mcp} darkMode={darkMode} open={mcpOpen} onToggle={() => setMcpOpen(v => !v)} variant="glance-row" />
   </div>
   <McpStatusModal mcp={mcp} darkMode={darkMode} open={mcpOpen} onClose={() => setMcpOpen(false)} borderClass={borderClass} cardBg={cardBg} />
+  {/* 今日任务：与月历同一份 tasks；原「今天没有安排任务」的位置直接成为任务与内联录入区。 */}
+  <TodayPlanPanel />
   {/* Habits / Goals carousel */}
   {(() => {
     const todayDow = new Date().getDay();
@@ -782,7 +786,10 @@ const MobileGlanceSection = () => {
   })()}
   {(() => {
     // The calendar filter: tags and hidden projects together (#2307).
-    const filteredAgenda = (filterForCalendar || filterByTags)(todayAgenda);
+    const todayPlans = tasksForDailyPlanDate(tasks, getTodayStr());
+    const planIds = new Set(todayPlans.map(task => String(task.id)));
+    // 每日计划任务已由 TodayPlanPanel 显示（含已完成）；普通/定时议程仍沿用原渲染，避免重复。
+    const filteredAgenda = (filterForCalendar || filterByTags)(todayAgenda).filter(task => !planIds.has(String(task.id)));
     const today = new Date(getTodayStr() + 'T12:00:00');
     const nowMinGlance = currentTime.getHours() * 60 + currentTime.getMinutes();
     const todayFrames = getFrameInstancesForDate(today).filter(f => timeToMinutes(f.end) > nowMinGlance);
@@ -1198,7 +1205,8 @@ const MobileGlanceSection = () => {
   ); })()}
   {/* GLANCEahead — tomorrow preview */}
   {(() => {
-    const isDayDone = (todayAgenda.length > 0 && !agendaNowMarker.insideTask && agendaNowMarker.insertAfterIndex >= todayAgenda.length - 1) || todayAgenda.length === 0;
+    const plansDone = tasksForDailyPlanDate(tasks, getTodayStr()).every(task => task.completed);
+    const isDayDone = plansDone && ((todayAgenda.length > 0 && !agendaNowMarker.insideTask && agendaNowMarker.insertAfterIndex >= todayAgenda.length - 1) || todayAgenda.length === 0);
     const isEvening = currentTime.getHours() >= 19;
     if (!isDayDone && !isEvening) return null;
     const { dayLabel, dateLabel, taskCount, eventCount, deadlineCount, firstStartTime, committedMinutes, isEmpty } = glanceAhead;

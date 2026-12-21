@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useDayPlannerCtx } from '../../context/DayPlannerContext.jsx';
 import { TAILWIND_TO_HEX } from '../../utils/colorUtils.js';
 import { calculateGoalProgress } from '../../utils/goalProgress.js';
+import { calculateProjectProgress } from '../../utils/projectProgress.js';
 import { formatLocalizedDate } from '../../utils/localeFormatting.js';
 
 /** Hex value for a Tailwind bg-* class, falling back to blue. */
@@ -88,7 +89,7 @@ const goalEndMs = (goal) => (goal.targetDate ? new Date(goal.targetDate + 'T00:0
  * gauge). Labels ride in darker pills so they stay legible on any bar. The left
  * edge is fixed at the current month; the period selector zooms out (1M–2Y).
  */
-const GoalTimeline = ({ goals, projects, areas = [], selectedGoalId, onSelectGoal, periodKey: periodProp, onPeriodChange, showRange = true }) => {
+const GoalTimeline = ({ goals, projects, areas = [], selectedGoalId, onSelectGoal, periodKey: periodProp, onPeriodChange, showRange = true, standaloneProjects = [], onSelectProject, onSelectTask }) => {
   const { darkMode, textPrimary, textSecondary, tasks, unscheduledTasks, isMobile } = useDayPlannerCtx();
   const { t, i18n } = useTranslation();
   const language = i18n.resolvedLanguage || i18n.language || 'en';
@@ -99,6 +100,7 @@ const GoalTimeline = ({ goals, projects, areas = [], selectedGoalId, onSelectGoa
   const period = PERIODS.find(p => p.key === periodKey) || PERIODS[2];
 
   const chartRef = useRef(null);
+  const [activeProjectId, setActiveProjectId] = useState(null);
   const [chartW, setChartW] = useState(0);
   useEffect(() => {
     const el = chartRef.current;
@@ -177,6 +179,66 @@ const GoalTimeline = ({ goals, projects, areas = [], selectedGoalId, onSelectGoa
     return built.sort((a, b) => (goalStartMs(a.goal) ?? leftEdge) - (goalStartMs(b.goal) ?? leftEdge));
   }, [goals, projects, allTasks, leftEdge, span]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // 独立项目：按剩余天数分档（长期 ≥90 天 / 中期 30–89 天 / 短期 <30 天 / 未排期），
+  // 每一档在图上占自己的标题与行，不与目标混排。
+  const projectRows = useMemo(() => {
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    const built = [];
+    for (const project of standaloneProjects) {
+      if (!project || project.status === 'archived' || project.goalId) continue;
+      const startMs = goalStartMs(project);
+      const endMs = goalEndMs(project);
+      if (startMs == null && endMs == null) continue;
+      const effectiveStart = startMs == null ? leftEdge : startMs;
+      const openEnded = endMs == null;
+      const intersects = openEnded ? effectiveStart <= rightEdgeMs : effectiveStart <= rightEdgeMs && endMs >= leftEdge;
+      if (!intersects) continue;
+      const sPct = frac(Math.min(effectiveStart, rightEdgeMs)) * 100;
+      const ePct = (openEnded ? 1 : frac(endMs)) * 100;
+      const daysLeft = endMs == null ? null : Math.ceil((endMs - today.getTime()) / 86400000);
+      const tier = daysLeft == null ? 'open' : daysLeft >= 90 ? 'long' : daysLeft >= 30 ? 'mid' : 'short';
+      built.push({
+        goal: { ...project, color: project.color || 'bg-indigo-500' },
+        leftPct: sPct,
+        widthPct: Math.max(ePct - sPct, 1.2),
+        clippedLeft: startMs != null && startMs < leftEdge,
+        clippedRight: !openEnded && endMs > rightEdgeMs,
+        openEnded,
+        progress: calculateProjectProgress(project.id, allTasks) ?? 0,
+        projCount: 0,
+        isProject: true,
+        singleDay: !openEnded && Math.abs((endMs ?? effectiveStart) - effectiveStart) < 1.5 * 86400000,
+        daysLeft,
+        tier,
+      });
+    }
+    return built.sort((a, b) => (goalStartMs(a.goal) ?? leftEdge) - (goalStartMs(b.goal) ?? leftEdge));
+  }, [standaloneProjects, allTasks, leftEdge, span, rightEdgeMs]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // 有日期的任务（考试、作业、当天安排）：按它所在的那一天放到图上，
+  // 一个任务一个点，带开始时间与标题；这是“几点几点考试”能出现在路线图上的入口。
+  const taskRows = useMemo(() => {
+    const inRange = (ymd) => {
+      if (!ymd) return false;
+      const ms = new Date(ymd + 'T00:00:00').getTime();
+      return ms >= leftEdge && ms <= rightEdgeMs;
+    };
+    return (tasks || [])
+      .filter((task) => inRange(task.date))
+      .map((task) => {
+        const ms = new Date(task.date + 'T' + (task.startTime || '09:00') + ':00').getTime();
+        return {
+          id: task.id,
+          title: task.title,
+          date: task.date,
+          time: task.startTime || '',
+          leftPct: frac(ms) * 100,
+          done: !!task.completed,
+        };
+      })
+      .sort((a, b) => a.leftPct - b.leftPct);
+  }, [tasks, leftEdge, span, rightEdgeMs]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // Group rows by area (ordered), with an unassigned group last.
   const groups = useMemo(() => {
     const sortedAreas = [...areas].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
@@ -191,18 +253,37 @@ const GoalTimeline = ({ goals, projects, areas = [], selectedGoalId, onSelectGoa
     const gs = [];
     for (const a of sortedAreas) { const rs = byArea.get(a.id); if (rs && rs.length) gs.push({ area: a, rows: rs }); }
     if (noArea.length) gs.push({ area: null, rows: noArea });
+    const tiers = [
+      { key: 'long', name: t('goals.tierLong', '长期项目'), color: 'bg-indigo-500' },
+      { key: 'mid', name: t('goals.tierMid', '中期项目'), color: 'bg-sky-500' },
+      { key: 'short', name: t('goals.tierShort', '短期项目'), color: 'bg-emerald-500' },
+      { key: 'open', name: t('goals.tierOpen', '未排期项目'), color: 'bg-stone-400' },
+    ];
+    for (const tier of tiers) {
+      const rs = projectRows.filter((r) => r.tier === tier.key);
+      if (rs.length) gs.push({ area: { id: `__proj_${tier.key}`, name: tier.name, color: tier.color }, rows: rs });
+    }
+    if (taskRows.length) {
+      gs.push({
+        area: { id: '__tasks', name: t('goals.tierTasks', '考试与日程'), color: 'bg-amber-500' },
+        rows: taskRows.map((r) => ({ ...r, isTask: true, goal: { id: r.id, title: r.title } })),
+      });
+    }
     return gs;
-  }, [rows, areas]);
+  }, [rows, areas, projectRows, taskRows, t]);
 
   const hiddenCount = goals.length - rows.length;
   const gridColor = darkMode ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.06)';
 
   const renderBar = (row) => {
     const { goal, leftPct, widthPct, clippedLeft, clippedRight, openEnded, progress, projCount } = row;
-    const hex = toHex(goal.color);
+    const isProject = !!row.isProject;
+    const singleDay = isProject && !!row.singleDay;
+    // 独立项目统一配色：不跟随项目自带的深色，避免整条发黑；进度用蓝，底用浅灰蓝。
+    const hex = isProject ? (darkMode ? '#60a5fa' : '#3b82f6') : toHex(goal.color);
     const selected = goal.id === selectedGoalId;
     const pct = Math.round(progress * 100);
-    const trackColor = lighten(hex, 0.5);   // remaining portion: light tint of swatch
+    const trackColor = isProject ? (darkMode ? 'rgba(96,165,250,0.18)' : 'rgba(59,130,246,0.12)') : lighten(hex, 0.5);
     const fillColor = hex;                    // completed portion: true swatch colour
     const pillBg = darken(hex, 0.45);         // darker same-family bg → white text reads
 
@@ -254,20 +335,40 @@ const GoalTimeline = ({ goals, projects, areas = [], selectedGoalId, onSelectGoa
       t('goals.completePct', { pct }),
     ].filter(Boolean).join('\n');
 
+    if (singleDay) {
+      return (
+        <div key={goal.id} data-project-bar={goal.id} className="relative w-full flex items-center" style={{ height: ROW_H }}>
+          <button
+            type="button"
+            onClick={() => (setActiveProjectId(goal.id), onSelectProject?.(goal.id))}
+            title={tooltip}
+            className="absolute flex items-center gap-1 rounded-full border border-blue-200 bg-white px-2 py-0.5 text-[10px] font-medium text-blue-700 shadow-sm hover:bg-blue-50 dark:border-blue-800 dark:bg-gray-800 dark:text-blue-300"
+            style={{ left: `${leftPct}%`, transform: 'translateX(-50%)' }}
+          >
+            <span className="h-1.5 w-1.5 rounded-full bg-blue-500" />
+            {goal.targetDate ? fmtDate(goal.targetDate) : t('goals.noTarget', '未设')}
+            {' · '}
+            {Math.round((row.progress || 0) * 100)}%
+          </button>
+        </div>
+      );
+    }
+
     const dimmed = selectedGoalId && !selected;
     return (
       <div
         key={goal.id}
+        data-project-bar={row.isProject ? goal.id : undefined}
         className="relative w-full flex items-center transition-opacity duration-200"
         style={{ height: ROW_H, opacity: dimmed ? 0.32 : 1 }}
       >
         <button
-          onClick={() => onSelectGoal?.(goal.id)}
+          onClick={() => (row.isProject ? (setActiveProjectId(goal.id), onSelectProject?.(goal.id)) : onSelectGoal?.(goal.id))}
           className="absolute flex items-center px-1.5"
           style={{
             left: `${leftPct}%`,
             width: `${widthPct}%`,
-            height: BAR_H,
+            height: isProject ? 20 : BAR_H,
             justifyContent: mode === 'split' ? 'space-between' : 'flex-start',
             background: trackColor,
             borderTopLeftRadius: clippedLeft ? 0 : 8,
@@ -308,7 +409,7 @@ const GoalTimeline = ({ goals, projects, areas = [], selectedGoalId, onSelectGoa
       {/* Period selector — in the space's toolbar on desktop */}
       {showRange && <GoalRangeToggle value={periodKey} onChange={setPeriodKey} />}
 
-      {rows.length === 0 ? (
+      {rows.length === 0 && projectRows.length === 0 ? (
         <div className={`text-sm ${textSecondary} opacity-60 py-8 text-center`}>
           {t('goals.noGoalsInRange')}
         </div>
@@ -352,12 +453,71 @@ const GoalTimeline = ({ goals, projects, areas = [], selectedGoalId, onSelectGoa
                     {g.area ? (g.area.name || t('goals.untitledArea')) : t('goals.noDefinedArea')}
                   </span>
                 </div>
-                {g.rows.map(renderBar)}
+                {g.area?.id === '__tasks'
+                  ? g.rows.map((r) => (
+                    <div key={r.id} className="relative w-full flex items-center" style={{ height: 30 }}>
+                      <button
+                        type="button"
+                        data-task-marker={r.id}
+                        title={`${r.time ? r.time + ' ' : ''}${r.title}`}
+                        onClick={() => onSelectTask?.(r.id)}
+                        className={`absolute flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium shadow-sm ${r.done
+                          ? 'border-stone-200 bg-stone-100 text-stone-400 line-through dark:border-gray-700 dark:bg-gray-800 dark:text-gray-500'
+                          : 'border-amber-200 bg-white text-stone-700 hover:bg-amber-50 dark:border-amber-800 dark:bg-gray-800 dark:text-gray-200'}`}
+                        style={{ left: `${r.leftPct}%`, transform: 'translateX(-50%)' }}
+                      >
+                        <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+                        {r.time ? `${r.time} ` : ''}{r.title}
+                      </button>
+                    </div>
+                  ))
+                  : g.rows.map(renderBar)}
               </div>
             ))}
           </div>
         </div>
       )}
+
+      {activeProjectId && (() => {
+        const row = projectRows.find((r) => r.goal.id === activeProjectId);
+        if (!row) return null;
+        const g = row.goal;
+        const pct = Math.round((row.progress || 0) * 100);
+        return (
+          <div data-project-card className="rounded-xl border border-stone-200 bg-white/90 p-3 text-xs shadow-sm dark:border-gray-600 dark:bg-gray-800/90">
+            <div className="flex items-center justify-between gap-2">
+              <span className="truncate font-semibold text-stone-800 dark:text-gray-100">{g.title}</span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  data-project-locate
+                  title={t('goals.locateBar', '定位到横条')}
+                  onClick={() => {
+                    const el = document.querySelector(`[data-project-bar="${g.id}"]`);
+                    el?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+                    el?.animate?.([{ boxShadow: '0 0 0 0 rgba(59,130,246,0.8)' }, { boxShadow: '0 0 0 6px rgba(59,130,246,0)' }], { duration: 900 });
+                  }}
+                  className="rounded px-1.5 py-0.5 text-stone-500 hover:bg-stone-100 dark:text-gray-300 dark:hover:bg-gray-700"
+                >
+                  👁 {t('goals.locate', '定位')}
+                </button>
+                <button type="button" onClick={() => setActiveProjectId(null)} className="rounded px-1 text-stone-400 hover:text-stone-600 dark:hover:text-gray-200">✕</button>
+              </div>
+            </div>
+            <div className="mt-2 flex items-center gap-2">
+              <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-stone-200 dark:bg-gray-700">
+                <div className="h-full rounded-full bg-blue-500" style={{ width: `${pct}%` }} />
+              </div>
+              <span className="tabular-nums text-stone-600 dark:text-gray-300">{pct}%</span>
+            </div>
+            <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-stone-500 dark:text-gray-400">
+              <span>{t('goals.start', '开始')}: {g.startDate ? fmtDate(g.startDate) : '—'}</span>
+              <span>{t('goals.target', '结束')}: {g.targetDate ? fmtDate(g.targetDate) : t('goals.noTarget', '未设')}</span>
+              {row.daysLeft != null && <span>{t('goals.daysLeft', { count: row.daysLeft })}</span>}
+            </div>
+          </div>
+        );
+      })()}
 
       {hiddenCount > 0 && (
         <p className={`text-xs ${textSecondary} opacity-60`}>

@@ -339,8 +339,9 @@ export default function useIntegrationsTopic({ intentForm, setIntentForm }) {
         </>
       ),
     },
+    // 本 fork 隐藏：Obsidian 联动入口不进设置（代码保留，改回 show 的条件即可恢复）。
     obsidian: {
-      show: !isMobile || isNativeApp(),
+      show: false,
       card: true,
       node: (
         <>

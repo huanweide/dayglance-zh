@@ -136,7 +136,6 @@ import ReminderToasts from './components/ReminderToasts.jsx';
 import TaskPeek from './components/TaskPeek.jsx';
 import { FOLLOW_UP_TAG_KEY, PEEK_TASK_EVENT, canFollowUp, completionFollowUpDraft, doneDateOf, normalizeFollowUpTag, peekNavigationTarget, resolveTaskRef, taskLink } from './utils/followUp.js';
 import { buildLinkIndex, canLinkTask, findBacklinks, taskThread } from './utils/taskLinks.js';
-import ObsidianSyncToast from './components/ObsidianSyncToast.jsx';
 import { useSettingsLink } from './components/settings/settingsLink.js';
 import MobileNewTaskModal from './components/MobileNewTaskModal.jsx';
 import ProjectPlanner from './components/projects/ProjectPlanner.jsx';
@@ -475,6 +474,18 @@ const DayPlanner = () => {
     // A value this build does not know (written by another build, or by hand),
     // or a view since turned off here, falls back to the first view still on.
     const home = homeView(DESKTOP_VIEW_MODES, hiddenViews.desktop);
+    // 本 fork 默认开月视图。旧安装里存的 day/week/multi 是历史遗留，
+    // 只在第一次升级时改写成月历；之后用户在设置里选的默认视图照旧生效。
+    if (allowed.includes('month')) {
+      let storedDefault = null;
+      try { storedDefault = def ? JSON.parse(def) : null; } catch { storedDefault = null; }
+      if (storedDefault && storedDefault !== 'month' && !localStorage.getItem('day-planner-month-default-v2')) {
+        localStorage.setItem('day-planner-month-default-v2', '1');
+        localStorage.setItem('day-planner-default-view', '"month"');
+        return 'month';
+      }
+      if (!storedDefault) return 'month';
+    }
     try { return resolveStoredView(def ? JSON.parse(def) : null, allowed, home); } catch { return home; }
   });
   // The calendar's layout and the views on offer, from the window, the side
@@ -531,6 +542,8 @@ const DayPlanner = () => {
     const saved = localStorage.getItem('day-planner-mobile-default-view')
       || localStorage.getItem('day-planner-mobile-view-mode');
     const home = homeView(MOBILE_VIEW_MODES, hiddenViews.mobile);
+    // 本 fork 默认开月视图。
+    if (!saved && enabledViews(MOBILE_VIEW_MODES, hiddenViews.mobile).includes('month')) return 'month';
     try { return resolveStoredView(saved ? JSON.parse(saved) : null, enabledViews(MOBILE_VIEW_MODES, hiddenViews.mobile), home); } catch { return home; }
   });
   const setMobileDefaultView = (mode) => {
@@ -955,7 +968,8 @@ const DayPlanner = () => {
   const [showBucketList, setShowBucketList] = useState(false);
   // Tablet layout state
   // Mobile layout state
-  const [mobileActiveTab, setMobileActiveTab] = useState('dayglance');
+  // 本 fork：手机默认落在「日历」（月视图），不是 GLANCE 首页。
+  const [mobileActiveTab, setMobileActiveTab] = useState('timeline');
   const [mobileWelcomeStep, setMobileWelcomeStep] = useState(0);
   const [desktopWelcomeStep, setDesktopWelcomeStep] = useState(0);
   const {
@@ -5982,6 +5996,8 @@ const DayPlanner = () => {
     openNewTaskForm,
     openNewAllDayTask,
     openNewInboxTask,
+    addDailyTask,
+    updateDailyTaskPriority,
     changeTaskColor,
     setTaskEnergy,
     updateTaskNotes,
@@ -7396,7 +7412,7 @@ const DayPlanner = () => {
     scrollToCurrentHour, scrollToHour,
 
     // ── Functions – task CRUD ─────────────────────────────────────────────────
-    addTask, toggleComplete,
+    addTask, addDailyTask, updateDailyTaskPriority, toggleComplete,
     archiveInboxTask, restoreArchivedInboxTask, unlinkMissingProject, knownProjectIds,
     deleteRecurringInstance, updateRecurrencePattern,
     updateRecurrenceEndCondition, updateRecurringTemplate,
@@ -8607,8 +8623,6 @@ const DayPlanner = () => {
       <WeeklyReviewReminderCard />
       {/* Reminder Toasts */}
       <ReminderToasts />
-      {/* Obsidian Sync Toast */}
-      <ObsidianSyncToast />
 
 
       {/* New Task Modals */}

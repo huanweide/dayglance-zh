@@ -208,11 +208,11 @@ describe('ProjectPlanner layout', () => {
     expect(panel).not.toContain('>ON<');
   });
 
-  it('spells out hyperGLANCE in the phone header where the row has room', async () => {
+  it('spells out the focus-mode label in the phone header where the row has room', async () => {
     const phone = await render({ isMobile: true });
     // shown from 400px wide (the three toggles need about 360px of row); below, the icon and ON
-    expect(phone).toMatch(/data-planner-hyperglance-label="true" class="hidden min-\[400px\]:inline">hyperGLANCE</);
+    expect(phone).toMatch(/data-planner-hyperglance-label="true" class="hidden min-\[400px\]:inline">专注模式</);
     const desktop = await render();
-    expect(desktop).toMatch(/<span data-planner-hyperglance-label="true">hyperGLANCE<\/span>/);
+    expect(desktop).toMatch(/<span data-planner-hyperglance-label="true">专注模式<\/span>/);
   });
 });
