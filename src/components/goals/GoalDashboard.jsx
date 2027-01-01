@@ -3249,7 +3249,7 @@ const GoalDashboard = ({ embedded = false, desktop = false, isActive = false, in
     </>
   );
   // Every goal in view completed and hidden: say so rather than draw an empty chart.
-  const roadmapView = filteredGoals.length === 0 && hiddenCompletedCount > 0
+  const roadmapView = filteredGoals.length === 0 && hiddenCompletedCount > 0 && !activeProjects.length && !tasks.length
     ? <HiddenCompletedGoals count={hiddenCompletedCount} />
     : roadmap;
 

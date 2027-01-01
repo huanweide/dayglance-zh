@@ -102,7 +102,7 @@ export function startMcpServer(opts: McpServerOptions): http.Server | null {
         // 计时器按设备记录。多人日历无法可靠区分记录所属成员，整个工具在此模式下不可用。
         if (!deps.multiUserEnabled()) {
           server.registerTool('dayglance_study_day', {
-            description: '查询本机当天专注、休息、延后时间（毫秒）、完整番茄和各项用时。专注记录不能证明计划已完成。',
+            description: '查询原复盘的专注、休息、延后时间（毫秒）、番茄、分项投入与今天计时阶段。专注记录不能证明计划已完成。',
             inputSchema: z.object({ date: z.string().describe('本地日历日期 YYYY-MM-DD') }),
             annotations: { readOnlyHint: true },
           }, async ({ date }) => {

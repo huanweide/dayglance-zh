@@ -1,3 +1,4 @@
+import { slotTime } from '../learning/nextStudy.mjs';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlarmClock, Bell, BellRing, Check, CheckCircle2, ChevronDown, Circle, Clock3, History, Settings2 } from 'lucide-react';
 import { isTrayMode } from '../utils/trayMode.js';
@@ -159,7 +160,7 @@ function Recent({ now }) {
 function TaskRow({ row, now, onComplete, older = false }) {
   const overdue = row.due <= now.getTime();
   const active = row.editable && onComplete;
-  const timing = row.timed ? new Date(row.due).toTimeString().slice(0,5) : (row.inbox ? '截止' : '全天');
+  const timing = row.timed ? slotTime(row.task)?.range || new Date(row.due).toTimeString().slice(0,5) : (row.inbox ? '截止' : '全天');
   const label = row.timed ? timing : (older ? '昨天' : timing);
   return <li className={'sa-row' + (overdue ? ' sa-late' : '')}>
     {active ? <button type="button" title="标为完成" aria-label={'完成' + row.title}

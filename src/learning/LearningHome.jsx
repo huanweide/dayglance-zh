@@ -1,74 +1,24 @@
 import React,{useCallback,useEffect,useMemo,useState} from 'react'
-import { ArrowLeft, Bell, CalendarDays, CheckCheck, ChevronLeft, ChevronRight, CircleDot, Clock3, Coffee, LayoutGrid, NotebookPen, Settings2, Sparkles, Sprout, Timer } from 'lucide-react'
+import { ArrowLeft, Bell, CalendarDays, ChevronLeft, ChevronRight, CircleDot, LayoutGrid, Award, Settings2, Timer } from 'lucide-react'
 import { useDayPlannerCtx } from '../context/DayPlannerContext.jsx'
 import { FeaturesContext } from '../context/FeaturesContext.jsx'
-import { DayReviewPanel } from '../components/month/DayPlanReviewPanel.jsx'
-import { getDayMarkText, readAllDayMarks, setDayMark, writeDayMarks } from '../utils/dayMarks.js'
+import Achievements from './Achievements.jsx'
 import StudyPanel from '../study/StudyPanel.jsx'
 import { readStudyDay, minutesText } from '../study/timer.js'
 import { useStudyAlerts, StudyAlertsPanel } from '../studyAlerts/StudyAlerts.jsx'
-import { bumpDate, learningWeek, planRows, resolveCompletion, summarizeDay } from './overview.js'
+import { bumpDate, planRows, resolveCompletion } from './overview.js'
 import PlanList from './PlanList.jsx'
+import { nextStudy } from './nextStudy.mjs'
+import Tomato from '../components/Tomato.jsx'
 import './learning.css'
+import './tomatoTheme.css'
 
 const noon = date => new Date(date+'T12:00:00')
 const label = (date,opts) => noon(date).toLocaleDateString('zh-CN',opts)
 const weekLabel = date => label(date,{weekday:'short'})
-const totalFocus = days => days.reduce((n,d)=>n + d.focusMs,0)
 const startClassic = () => {
   const p = new URLSearchParams(window.location.search)
   return p.has('view') || p.has('date') || p.has('task') || p.has('classic')
-}
-
-function Review({date,rows,study,choose}) {
-  const days=learningWeek(date,d=>readStudyDay(d))
-  const last=totalFocus(learningWeek(bumpDate(date,-7),d=>readStudyDay(d)))
-  const sum=totalFocus(days)
-  const scale=Math.max(...days.map(d=>d.focusMs),1)
-  const [review,setReview]=useState(()=>getDayMarkText(readAllDayMarks().review,date))
-  const [failed,setFailed]=useState(false)
-  const save=useCallback((kind,text)=>{
-    const next=setDayMark(readAllDayMarks().review,date,text)
-    writeDayMarks(kind,next)
-    const stored=getDayMarkText(readAllDayMarks().review,date)
-    setFailed(stored!==text.trim())
-    setReview(stored)
-  },[date])
-  const {done,total}=summarizeDay(rows)
-  return <div className="learn-recap">
-    <div className="learn-card">
-      <div className="learn-between"><h2>近七天</h2><span className="learn-muted">{days[0].date.slice(5)} — {date.slice(5)}</span></div>
-      <div className="learn-trend"><strong>{minutesText(sum)}</strong>
-        <span>{last ? (sum===last?'与前七天持平':('比前七天'+ (sum>last?'多':'少') + minutesText(Math.abs(sum-last)))) : '前七天暂无记录'}</span></div>
-      <div className="learn-bars">
-        {days.map(d=><button key={d.date} onClick={()=>choose(d.date)} data-active={d.date===date}
-          aria-label={d.date+' '+minutesText(d.focusMs)}>
-          <span>{Math.floor(d.focusMs/60000)}</span>
-          <div><i style={{height:(100*d.focusMs/scale)+'%'}}/></div>
-          <small>{weekLabel(d.date)}</small>
-        </button>)}
-      </div>
-      <div className="learn-muted">专注分钟 · {days.filter(d=>d.focusMs>0).length} 天有记录</div>
-    </div>
-    <div className="learn-card">
-      <div className="learn-between"><h2>当日回顾</h2><span className="learn-muted">{done} / {total} 已完成</span></div>
-      <div className="learn-facts">
-        <span><Timer size={17}/>专注 <b>{minutesText(study.focusMs)}</b></span>
-        <span><Sparkles size={17}/>番茄 <b>{study.rounds} 枚</b></span>
-        <span><Coffee size={17}/>已休 <b>{minutesText(study.restMs)}</b></span>
-        <span><Clock3 size={17}/>曾延后 <b>{minutesText(study.deferredMs)}</b></span>
-      </div>
-      {study.tasks?.map(t=><p key={t.id} className="learn-record"><span>{t.title || '自由专注'}</span><b>{minutesText(t.focusMs)}</b></p>)}
-      <h3>未完成 · {total-done}</h3>
-      {rows.filter(t=>!t.completed).map(t=><p className="learn-record" key={t.id}><span>{t.title}</span></p>)}
-      {!rows.length && <span className="learn-muted">当天没有计划</span>}
-      {total>0 && total===done && <span className="learn-cleared"><CheckCheck size={16}/> 全部完成</span>}
-    </div>
-    <div className="learn-note">
-      <DayReviewPanel dateStr={date} reviewText={review} onSave={save}/>
-      {failed && <span role="alert">未能保存，请先复制这段文字。</span>}
-    </div>
-  </div>
 }
 
 function DateRail({date,today,choose}) {
@@ -101,12 +51,14 @@ export default function LearningHome({children}) {
   useEffect(()=>{
     const refresh=()=>setTick(t=>t+1)
     window.addEventListener('study:change',refresh)
-    return ()=>window.removeEventListener('study:change',refresh)
+    const clock=setInterval(refresh,30000)
+    return ()=>{window.removeEventListener('study:change',refresh);clearInterval(clock)}
   },[])
   const readRows=useCallback(d=>planRows(getTasksForDate(noon(d)),d),[getTasksForDate])
   const rows=useMemo(()=>readRows(date),[date,readRows])
   const todayRows=useMemo(()=>readRows(today),[today,readRows])
   const study=useMemo(()=>readStudyDay(date),[date,tick]) // eslint-disable-line react-hooks/exhaustive-deps
+  const suggestion=nextStudy(todayRows,date===today?study:readStudyDay(today),today)
   const complete=task=>{
     if (!task?.date) return
     const id=resolveCompletion(readRows(task.date),task)
@@ -121,21 +73,30 @@ export default function LearningHome({children}) {
     ctx.setMobileActiveTab('timeline')
     setTab('classic')
   }
-  const start=task=>window.dispatchEvent(new CustomEvent('study:start',{detail:{task}}))
+  const clockRef=React.useRef(null)
+  const start=task=>{
+    window.dispatchEvent(new CustomEvent('study:start',{detail:{task}}))
+    // 单列布局中时钟在日历上方，开工后回到时钟，避开固定导航。
+    if(window.matchMedia?.('(max-width:760px)').matches){
+      window.requestAnimationFrame(()=>clockRef.current?.scrollIntoView({block:'start'}))
+    }
+  }
   const classic=tab==='classic'
   const day=tab==='day'
+  const homeRef=React.useRef(null)
+  useEffect(()=>{if(homeRef.current)homeRef.current.scrollTop=0},[tab])
   return <>
     {classic && <>
       {children}
-      <button className="learn-return" onClick={openHome}><ArrowLeft size={16}/> 学习首页</button>
+      <button className="learn-return" onClick={openHome}><ArrowLeft size={15}/><Tomato size={24}/> 学习首页</button>
     </>}
-    <div className="learn-home" hidden={classic}>
+    <div ref={homeRef} className="learn-home" hidden={classic}>
       <header className="learn-top">
-        <div className="learn-brand"><span><Sprout size={21}/></span>日历计划</div>
+        <div className="learn-brand"><Tomato size={42}/>日历计划</div>
         <nav aria-label="学习空间">
           <button aria-pressed={day} onClick={openHome}><CircleDot/>今天</button>
           <button onClick={openCalendar}><CalendarDays/>日历</button>
-          <button aria-pressed={tab==='review'} onClick={()=>setTab('review')}><NotebookPen/>复盘</button>
+          <button aria-pressed={tab==='review'} onClick={()=>{choose(today);setTab('review')}}><Award/>成就与复盘</button>
           <button aria-pressed={tab==='alerts'} onClick={openAlerts}><Bell/>提醒</button>
         </nav>
         <div className="learn-tools">
@@ -146,19 +107,20 @@ export default function LearningHome({children}) {
       <main className={'learn-main'+(day?'':' narrow')}>
         {!classic && <div className="learn-title">
           <div><small>{label(date,{year:'numeric',month:'long',day:'numeric',weekday:'long'})}</small>
-            <h1>{day?(date===today?'今天':label(date,{month:'long',day:'numeric'})):tab==='review'?'学习复盘':'通知与提醒'}</h1></div>
+            <h1>{day?(date===today?'今天':label(date,{month:'long',day:'numeric'})):tab==='review'?'专注回顾':'通知与提醒'}</h1></div>
           {tab!=='alerts' && date!==today && <button className="learn-back" onClick={()=>choose(today)}>回到今天</button>}
-          {day && date===today && !study.unavailable && <button className="learn-back" onClick={()=>setTab('review')}><Timer size={16}/>{minutesText(study.focusMs)} · {study.rounds} 枚</button>}
+          {day && date===today && !study.unavailable && <button className="learn-back" onClick={()=>setTab('review')}><Timer size={16}/>{minutesText(study.focusMs)}<span className="tomato-count"><Tomato size={21} mood={study.rounds?'joy':'awake'}/>{study.rounds} 枚</span></button>}
         </div>}
         <div className={day?'learn-grid':'learn-single'}>
           {day && <div className="learn-column">
             <DateRail {...{date,today,choose}}/>
-            <PlanList key={date} {...{rows,date,today,ctx,start,study}}/>
+            <PlanList key={date} {...{rows,date,today,ctx,start,study}} suggestion={date===today?suggestion:null}/>
           </div>}
-          {tab==='review' && <><DateRail {...{date,today,choose}}/>{study.unavailable ? <p role="alert">学习记录暂时不可用</p> : <Review key={date} {...{date,rows,study,choose}}/>}</>}
+          {tab==='review' && <Achievements {...{date,today,choose,rows,tick}}/>}
           {tab==='alerts' && <div className="learn-messages"><StudyAlertsPanel alerts={alerts} onComplete={complete}/></div>}
-          <aside key="clock" className="learn-study" hidden={!day}>
-            {dataLoaded && <StudyPanel tasks={todayRows} onComplete={complete} hidden={!day} onOpen={openHome}/>}
+          <aside key="clock" className="learn-study" ref={clockRef} hidden={!day}>
+            {dataLoaded && <StudyPanel tasks={todayRows} suggestion={suggestion} onComplete={complete} hidden={!day} onOpen={openHome}
+              onReview={()=>{choose(today);setTab('review')}}/>}
           </aside>
         </div>
       </main>

@@ -53,11 +53,22 @@
     "click": ".learn-top button:has-text(\"复盘\")"
   },
   {
+    "waitFor": ".grove[data-period=day] .grove-ring"
+  },
+  {
+    "shot": "day-review",
+    "check": [".grove-ring-wrap"]
+  },
+  {
+    "click": ".grove-periods button[aria-label=每周回顾]"
+  },
+  {
     "waitFor": ".learn-bars"
   },
   {
     "shot": "review",
     "check": [
+      ".grove-ring-wrap",
       ".learn-bars"
     ]
   },

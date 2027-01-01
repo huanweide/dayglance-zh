@@ -15,6 +15,7 @@ describe('学习提醒时段和去重', () => {
     const [am] = read('08:00');
     expect(am.kind).toBe('morning');
     expect(am.body).toContain('读报告');
+    expect(am.body).toContain('09:00–10:00');
     expect(am.body).toContain('还书');
     expect(am.body).not.toContain('旧稿');
     expect(types(read('09:40'))).toEqual(['morning']);
@@ -38,7 +39,7 @@ describe('真实计划、到期与复盘', () => {
   });
   it('同一截止点同一类只报一次，改期后重新计算', () => {
     const soon = read('09:45').find(n => n.kind === 'soon');
-    expect(soon.body).toBe('交作业');
+    expect(soon.body).toBe('09:00–10:00 交作业');
     const seen = new Set(soon.keys);
     expect(types(read('09:59', { seen }))).not.toContain('soon');
     expect(types(read('10:00', { seen }))).toContain('overdue');
@@ -53,7 +54,7 @@ describe('真实计划、到期与复盘', () => {
     const spanning = { ...timed, date:yesterday, startTime:'23:50', duration:20 };
     const data = { tasks:[spanning, { ...plan, date:yesterday }] };
     expect(types(read('00:02', data))).toEqual(['soon']);
-    expect(read('00:10',data)[0].body).toBe('交作业');
+    expect(read('00:10',data)[0].body).toBe('23:50–次日 00:10 交作业');
     expect(read('08:00',data).find(n => n.kind === 'overdue').keys).toHaveLength(2);
   });
   it('回顾沿用可见性与重复实例，排除样例、外部事件、归档和其他用户任务', () => {

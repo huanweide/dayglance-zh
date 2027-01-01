@@ -1,6 +1,6 @@
 {
   "test": {
-    "command": "node node_modules/vitest/vitest.mjs run src/learning src/study src/studyAlerts electron/studyAlerts.test.ts electron/studyProtocol.test.ts electron/mcpDailyPlan.test.ts src/utils/dailyTaskPlan.test.js src/hooks/useTaskActions.dailyPlan.test.js src/components/month/PlannerCalendar.dailyPlan.test.jsx src/utils/dayMarks.test.js --pool=threads --maxWorkers=3"
+    "command": "node node_modules/vitest/vitest.mjs run electron/trayAssets.test.ts electron/tomato.test.ts src/learning src/components/goals/roadmap.test.js src/components/RemainingLocalization.test.jsx src/components/goals/GoalDashboard.space.test.jsx src/study src/studyAlerts electron/studyAlerts.test.ts electron/studyProtocol.test.ts electron/clockShape.test.ts electron/mcpDailyPlan.test.ts src/utils/dailyTaskPlan.test.js src/hooks/useTaskActions.dailyPlan.test.js src/components/month/PlannerCalendar.dailyPlan.test.jsx src/utils/dayMarks.test.js --pool=threads --maxWorkers=3"
   },
   "visual": {
     "url": "http://127.0.0.1:5194/",

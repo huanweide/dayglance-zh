@@ -1,3 +1,4 @@
+import Tomato from '../Tomato.jsx';
 import React, { useEffect, useRef, useState } from 'react';
 import TasksOverviewPanel from './TasksOverviewPanel.jsx';
 import { useTranslation } from 'react-i18next';
@@ -47,13 +48,19 @@ export default function PlannerMonthWorkspace({ classic, onClassicChange, classi
 
   // 每日任务（也就是计划）由月历格直接写入统一 tasks；这里只保存自由的复盘文字，红点随之点亮。
   const [marks, setMarks] = useState(readAllDayMarks);
+  useEffect(()=>{
+    const refresh=()=>setMarks(readAllDayMarks())
+    window.addEventListener('daymarks:change',refresh)
+    window.addEventListener('storage',refresh)
+    return ()=>{window.removeEventListener('daymarks:change',refresh);window.removeEventListener('storage',refresh)}
+  },[])
   const [focusRequest, setFocusRequest] = useState(null);
   const [lit, setLit] = useState(null);
   const [showTasksPanel, setShowTasksPanel] = useState(false);
   const litTimerRef = useRef(null);
   const saveMark = (dateStr, kind, text) => {
     const prevText = getDayMarkText(marks[kind], dateStr);
-    const next = setDayMark(marks[kind], dateStr, text);
+    const next = setDayMark(readAllDayMarks()[kind], dateStr, text);
     setMarks((prev) => ({ ...prev, [kind]: next }));
     writeDayMarks(kind, next);
     if (shouldCelebrate(prevText, text)) {
@@ -118,18 +125,19 @@ export default function PlannerMonthWorkspace({ classic, onClassicChange, classi
     <div data-planner-month-workspace className="flex min-h-0 flex-1 flex-col">
       <div className={`flex h-10 shrink-0 items-center justify-between border-b px-2.5 ${borderClass} ${cardBg}`}>
         {showTasksPanel && <TasksOverviewPanel onClose={() => setShowTasksPanel(false)} />}
-        <div className="flex items-center gap-1 rounded-lg bg-stone-100 p-0.5 dark:bg-gray-900">
+        <div className="flex items-center gap-1 rounded-xl bg-[#fff0e7] p-0.5 dark:bg-[#442b28]">
+          <Tomato size={24} className="hidden sm:block"/>
           <button
             type="button"
             onClick={() => setMode('month')}
-            className={`flex items-center gap-1 rounded-md px-2.5 py-1 text-xs transition-colors ${mode === 'month' ? 'bg-white font-medium text-blue-600 shadow-sm dark:bg-gray-700 dark:text-blue-400' : 'text-stone-500 hover:text-stone-700 dark:text-gray-400 dark:hover:text-gray-200'}`}
+            className={`flex items-center gap-1 rounded-md px-2.5 py-1 text-xs transition-colors ${mode === 'month' ? 'bg-white font-medium text-[#b83225] shadow-sm dark:bg-[#603530] dark:text-[#ffb6a2]' : 'text-stone-500 hover:text-stone-700 dark:text-gray-400 dark:hover:text-gray-200'}`}
           >
             <CalendarRange size={13} /> {t('plannerCalendar.month', '月')}
           </button>
           <button
             type="button"
             onClick={() => setMode('year')}
-            className={`flex items-center gap-1 rounded-md px-2.5 py-1 text-xs transition-colors ${mode === 'year' ? 'bg-white font-medium text-blue-600 shadow-sm dark:bg-gray-700 dark:text-blue-400' : 'text-stone-500 hover:text-stone-700 dark:text-gray-400 dark:hover:text-gray-200'}`}
+            className={`flex items-center gap-1 rounded-md px-2.5 py-1 text-xs transition-colors ${mode === 'year' ? 'bg-white font-medium text-[#b83225] shadow-sm dark:bg-[#603530] dark:text-[#ffb6a2]' : 'text-stone-500 hover:text-stone-700 dark:text-gray-400 dark:hover:text-gray-200'}`}
           >
             <LayoutGrid size={13} /> {t('plannerCalendar.year', '年')}
           </button>

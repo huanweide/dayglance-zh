@@ -1,59 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowLeft, ArrowRight, Check, ChevronDown, ChevronUp, Coffee, Expand, GlassWater, Pause, PictureInPicture2, Play, Square, X } from 'lucide-react';
-import { clockText, minutesText, studyDate } from './timer.js';
+import { ArrowRight, Check, ChevronDown, Coffee, Expand, GlassWater, Pause, PictureInPicture2, Play, Square, X } from 'lucide-react';
+import { Volume2, VolumeX, BellRing, PencilLine } from 'lucide-react';
+import { clockText, countingUp, describeClock, minutesText, studyDate, MINUTE } from './timer.js';
+import { Methods, Durations } from './MethodPicker.jsx';
+import StudyNotes from './StudyNotes.jsx';
 import { useStudyController } from './useStudyController.js';
+import Tomato from '../components/Tomato.jsx';
 import './study.css';
-
-function Berry({ sleepy }) {
-  return <svg className="dg-berry" viewBox="0 0 104 94" aria-hidden="true">
-    <ellipse cx="52" cy="86" rx="35" ry="5" fill="currentColor" opacity=".08"/>
-    <g className="dg-berry-body">
-      <path fill="#f76f58" d="M52 23C31 9 5 25 7 54C9 79 31 88 52 82C77 89 99 75 97 49C96 24 73 10 52 23Z"/>
-      <path fill="#e55a47" d="M9 61Q31 83 62 75Q89 70 97 46C100 74 78 89 52 82Q19 88 9 61Z"/>
-      <path fill="#458361" d="M51 20Q58 7 77 9L63 20Q76 17 86 29Q68 31 57 27L50 37L42 27Q28 32 19 28Q25 19 40 20Q30 13 31 7Q45 7 51 20Z"/>
-      <path d="M51 20Q51 11 47 6" fill="none" stroke="#2b6e50" strokeWidth="6" strokeLinecap="round"/>
-      <path d="M16 44Q17 36 25 34" stroke="#ffe3ba" strokeLinecap="round" strokeWidth="6" fill="none"/>
-      {sleepy ? <path d="M30 54Q35 59 40 54M64 54Q69 59 74 54" fill="none" stroke="#432626" strokeWidth="3" strokeLinecap="round"/>
-      : <g fill="#392527" className="dg-berry-eyes"><ellipse cx="35" cy="53" rx="3.4" ry="5"/><ellipse cx="69" cy="53" rx="3.4" ry="5"/></g>}
-      <path d="M47 60Q52 66 57 60" fill="none" stroke="#432626" strokeWidth="3" strokeLinecap="round"/>
-      <g fill="#ffae98"><ellipse cx="25" cy="61" rx="7" ry="4"/><ellipse cx="79" cy="61" rx="7" ry="4"/></g>
-    </g>
-  </svg>;
-}
-
-const offsetDay = (date, delta) => {
-  const d = new Date(date + 'T12:00:00');
-  d.setDate(d.getDate()+delta);
-  return studyDate(d);
-};
-
-function Review({ days, today }) {
-  const [chosen,setChosen] = useState(null);
-  const date = chosen ?? today;
-  const day = days[date];
-  const cups = Math.floor((day?.rounds ?? 0) / 4);
-  return <section className="dg-study-log" aria-label="专注复盘">
-    <div className="dg-study-row">
-      <button aria-label="前一天" onClick={() => setChosen(offsetDay(date,-1))}><ArrowLeft size={15}/></button>
-      <button onClick={() => setChosen(null)}>{date === today ? '今天' : date}</button>
-      <button aria-label="后一天" disabled={date >= today} onClick={() => setChosen(offsetDay(date,1))}><ArrowRight size={15}/></button>
-    </div>
-    <div className="dg-study-pairs">
-      <span>专注 <b>{minutesText(day?.focusMs ?? 0)}</b></span>
-      <span>休息 <b>{minutesText(day?.restMs ?? 0)}</b></span>
-      <span>推迟 <b>{minutesText(day?.deferredMs ?? 0)}</b></span>
-      <span>收获 <b>{day?.rounds ?? 0} 颗 · {cups} 杯</b></span>
-    </div>
-    {day?.tasks?.map(t => <div className="dg-study-line" key={t.id}>
-      <span title={t.title}>{t.title}</span><b>{minutesText(t.focusMs)} · {t.rounds} 颗</b>
-    </div>)}
-    {day?.focusMs > 0 && <p className="dg-study-award">
-      {cups > 0 ? '番茄满杯' : day.rounds > 0 ? '第一颗番茄' : '迈出第一步'}
-      {day.restMs >= 300000 && ' · 劳逸有度'}{day.focusMs >= 7200000 && ' · 专注两小时'}
-    </p>}
-  </section>;
-}
 
 function Immersive({ children, close }) {
   const ref = useRef(null);
@@ -68,13 +22,13 @@ function Immersive({ children, close }) {
   </dialog>,document.body);
 }
 
-export default function StudyPanel({tasks = [], hidden = false, onComplete, onOpen}) {
-  const [selectedId,setSelectedId] = useState('');
+export default function StudyPanel({tasks = [], hidden = false, onComplete, onOpen, onReview, suggestion}) {
+  const [selectedId,setSelectedId] = useState(null);
   const [immersive,setImmersive] = useState(false);
-  const [review,setReview] = useState(false);
   const pending = tasks.filter(task => task && !task.completed && !task.archived && !task.deleted && task.id != null);
-  const selected = pending.find(t => String(t.id) === selectedId) ?? null;
-  const {state:s,send,unsaved,desktop} = useStudyController({selected,onOpen,setImmersive});
+  const suggested = pending.find(t => t.id === suggestion?.id && t.date === suggestion.date && t.title === suggestion.title);
+  const selected = selectedId === '' ? null : pending.find(t => String(t.id) === selectedId) ?? null;
+  const {state:s,send,goalDraft,changeGoal,unsaved,desktop,preview,cue,noteKey,note,noteFailed,saveNote} = useStudyController({selected,pending,onOpen,setImmersive});
   if (hidden && !immersive) return null;
   if (s.readError) return <section className="dg-study" role="alert">专注记录暂时无法读取。已暂停计时，请重启后重试。</section>;
   const focus = s.phase === 'focus';
@@ -88,16 +42,19 @@ export default function StudyPanel({tasks = [], hidden = false, onComplete, onOp
   const today = studyDate();
   const data = s.days[today];
   const rounds = data?.rounds ?? 0;
-  const paid = choice && rounds > 0 && rounds % 4 === 0;
-  const mode = choice ? (paid ? '番茄汁 +1 杯' : '收获 +1 颗') : ready ? '休息结束'
-    : timed ? (s.running ? (rest ? '休息中' : '专注中') : '已暂停') : '番茄专注';
+  const flow=s.mode==='flow';
+  const block=s.mode==='block';
+  const face=describeClock(s);
+  const paid = !flow && choice && s.earnedMs===15*MINUTE;
+  const mode = choice ? (flow ? '心流已记录' : paid ? '番茄汁 +1 杯' : '收获 +1 颗') : ready ? '休息结束'
+    : timed ? (s.running ? (rest ? '休息中' : flow ? '心流中' : block ? '分段中' : '专注中') : '已暂停') : '专注时钟';
   const controls = <div className="dg-study-controls">
     {timed ?
       <><button className="dg-study-primary" onClick={()=>send(s.running?'pause':'resume')}>
         {s.running ? <Pause size={15} fill="currentColor"/> : <Play size={15} fill="currentColor"/>}
         {s.running ? '暂停' : '继续'}
       </button>
-      <button onClick={()=>send('stop')}><Square size={13} fill="currentColor"/>结束</button></>
+      <button onClick={()=>send(flow&&focus?'finish':'stop')}><Square size={13} fill="currentColor"/>{flow&&focus?'收尾':'结束'}</button></>
       : <>
         {s.bankMs > 0 && <button className={choice ? 'dg-study-primary' : ''} onClick={()=>send('rest')}>
           <Coffee size={16}/>休息 {clockText(s.bankMs)}
@@ -109,42 +66,62 @@ export default function StudyPanel({tasks = [], hidden = false, onComplete, onOp
     {(choice || ready) && <button aria-label="结束本次" title="结束本次" className="dg-study-small" onClick={()=>send('stop')}><X size={15}/></button>}
   </div>;
 
-  const card = <section className={'dg-study' + (rest || ready ? ' dg-study-mint' : '')} aria-label="番茄专注">
+  const card = <section className={'dg-study' + (rest || ready || flow ? ' dg-study-mint' : '')}
+    data-study-cue={cue || undefined} data-mode={s.mode} aria-label="番茄专注">
     <div className="dg-study-row">
       <h2 aria-live="polite">{mode}</h2>
       <div className="dg-study-tools">
+        {s.sound && <button title="试听清音" aria-label="试听清音" onClick={preview}><BellRing size={15}/></button>}
+        <button title={s.sound?'关闭清音':'开启清音'} aria-label={s.sound?'关闭清音':'开启清音'} onClick={()=>send('sound')}>
+          {s.sound?<Volume2 size={17}/>:<VolumeX size={17}/>}
+        </button>
         {desktop && <button aria-label="悬浮时钟" aria-pressed={s.pinned} title={s.pinned?'收起悬浮钟':'打开悬浮钟'} onClick={()=>send(s.pinned?'unpin':'pin')}><PictureInPicture2 size={17}/></button>}
         {!immersive && <button aria-label="沉浸专注" title="沉浸专注" onClick={()=>setImmersive(true)}><Expand size={16}/></button>}
       </div>
     </div>
+    {s.phase==='idle' && <Methods state={s} send={send}/>}
     <div className="dg-study-face">
-      <Berry sleepy={rest || (timed && !s.running)}/>
+      <div className="dg-berry-wrap"><Tomato className="dg-berry" size={108} mood={choice || ready ? 'joy' : rest || (timed && !s.running) ? 'rest' : 'awake'}/>
+        {cue && <div className="dg-glints" aria-hidden="true"><i>✦</i><i>✦</i><i>✦</i></div>}
+      </div>
       <div>
-        <div className="dg-study-clock" role="timer">{clockText(s.leftMs)}</div>
-        <span>{!rest && s.bankMs > 0 ? '可休 ' + clockText(s.bankMs) : rest ? '合计 ' + clockText(s.totalMs) : '第 ' + (rounds + 1) + ' 轮'}</span>
+        <div className="dg-study-clock" data-long={face.time.length>5} role="timer">{face.time}</div>
+        <span>{!rest && s.bankMs > 0 ? '可休 ' + face.bank : rest ? '合计 ' + clockText(s.totalMs)
+          : countingUp(s) ? '正计时' : block ? '分段学习' : '第 ' + (rounds + 1) + ' 轮'}</span>
       </div>
     </div>
-    <div className="dg-study-track"><span style={{width:100*(1-s.leftMs/s.totalMs)+'%'}}/></div>
+    {s.phase==='idle' ? <Durations key={s.mode} state={s} send={send}/> :
+      <div className={'dg-study-track'+(countingUp(s)?' flow':'')}><span style={{width:100*face.progress+'%'}}/></div>}
     {s.phase === 'idle' ?
-      <div className="dg-study-picker"><select value={selected ? selectedId : ''} aria-label="关联计划" onChange={e=>setSelectedId(e.target.value)}>
-        <option value="">自由专注</option>
+      <div className="dg-study-picker"><select value={selected ? String(selected.id) : ''} aria-label="关联计划" onChange={e=>setSelectedId(e.target.value)}>
+        <option value="">关联计划（可选）</option>
         {pending.map(t=><option key={t.id} value={String(t.id)}>{t.title}</option>)}
       </select><ChevronDown size={15}/></div> :
       <div className="dg-study-line">
-        <span title={current?.title || s.task?.title}>{current?.title || s.task?.title || '自由专注'}</span>
+        <span title={s.goal}>{s.goal || '专注学习'}{s.task?.title && s.task.title!==s.goal && <small> · {s.task.title}</small>}</span>
         {current && onComplete && !timed && <button aria-label="完成计划" onClick={()=>onComplete(current)}><Check size={15}/>完成计划</button>}
       </div>}
+    {s.phase==='idle' && <label className="dg-goal"><PencilLine size={15}/>
+      <input aria-label="专注目标" maxLength={48} placeholder="专注学习" value={goalDraft}
+        onChange={e=>changeGoal(e.target.value)} onKeyDown={e=>{
+          e.stopPropagation()
+          if(e.key==='Enter'&&!e.nativeEvent?.isComposing){e.preventDefault();send('start',selected)}
+        }}/><small>目标选填</small></label>}
     {controls}
+    {focus && !s.running && !s.task && suggested && suggestion.reason==='current' && <button className="dg-attach" title="只计算继续以后的时长"
+      onClick={()=>send('attach',suggested)}><PictureInPicture2 size={14}/><span>接上计划 · {suggested.title}</span></button>}
+    <StudyNotes key={noteKey+'-'+s.mode+'-'+s.phase} block={block} phase={s.phase}
+      note={note} onSave={value=>{if(s.phase==='idle')setSelectedId(selected?String(selected.id):'');saveNote(value);}} failed={noteFailed}
+      paused={focus&&!s.running} onSwitch={()=>{send('stop'); setSelectedId(null);setImmersive(false);}}/>
     {unsaved && <p role="alert">存储不可用，当前记录尚未保存</p>}
     <div className="dg-study-harvest">
       <div aria-label={'今日收获 ' + rounds + ' 颗番茄'} className="dg-study-fruit">
-        {[0,1,2,3].map(i=><i key={i} className={i < (paid ? 4 : rounds % 4) ? 'ripe':''}/>)}
+        {[0,1,2,3].map(i=><Tomato key={i} size={20} mood="awake" className={i < (paid && rounds ? 4 : rounds % 4) ? 'ripe' : 'unripe'}/>)}
         <span title="每 4 颗番茄榨一杯汁"><GlassWater size={15}/> {Math.floor(rounds/4)} 杯</span>
       </div>
-      <button aria-expanded={review} onClick={()=>setReview(v=>!v)}>{minutesText(data?.focusMs ?? 0)} · 复盘
-        {review ? <ChevronUp size={14}/> : <ChevronDown size={14}/>}</button>
+      {onReview && <button aria-label="打开学习复盘" onClick={()=>{setImmersive(false);onReview();}}>
+        {minutesText(data?.focusMs ?? 0)} · 复盘 <ArrowRight size={14}/></button>}
     </div>
-    {review && <Review days={s.days} today={today}/>}
   </section>;
   return immersive && typeof document !== 'undefined' ?
     <Immersive close={()=>setImmersive(false)}>{card}</Immersive> : card;

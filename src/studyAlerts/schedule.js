@@ -1,3 +1,4 @@
+import { slotTime } from '../learning/nextStudy.mjs';
 import { dateToString, stripWikilinksAndTags } from '../utils/taskUtils.js';
 import { isValidDateStr } from '../utils/plannerCalendar.js';
 import { dailyPriorityValue } from '../utils/dailyTaskPlan.js';
@@ -55,7 +56,10 @@ export function studyDay({ tasks = [], unscheduledTasks = [], getTasksForDate, i
 }
 
 function titles(rows) {
-  const names = rows.slice(0, 3).map(row => row.title.slice(0, 28)).join('、');
+  const names = rows.slice(0,3).map(row=>{
+    const when=row.timed?slotTime(row.task)?.range:null;
+    return [when,row.title.slice(0,28)].filter(Boolean).join(' ');
+  }).join('、');
   return rows.length > 3 ? names + ' 等 ' + rows.length + ' 项' : names;
 }
 

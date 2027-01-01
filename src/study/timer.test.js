@@ -1,6 +1,24 @@
 import { describe, expect, it } from 'vitest';
 import { freshStudy, stepStudy, readStudyDay, loadStudy, STUDY_KEY, studyDate, describeClock } from './timer.js';
 
+it('接上计划只为恢复后的时间记账，不改旧时长，不重开轮次',()=>{
+  const start=new Date(2027,0,1,10).getTime()
+  const task={id:'x',date:'2027-01-01',title:'第 2 题'}
+  let s=stepStudy(freshStudy(),{type:'start'},start)
+  s=stepStudy(s,{type:'pause'},start+20000)
+  for(const diff of [{completed:true},{date:'2027-01-02'}]){
+    expect(stepStudy(s,{type:'attach',task:{...task,...diff}},start+30000).task).toBeNull()
+  }
+  s=stepStudy(s,{type:'attach',task},start+30000)
+  expect(s.running).toBe(false)
+  expect(s.task.id).toBe('x')
+  s=stepStudy(s,{type:'resume'},start+50000)
+  s=stepStudy(s,{type:'pause'},start+60000)
+  expect(s.days[task.date].tasks[0].focusMs).toBe(10000)
+  expect(s.days[task.date].focusMs).toBe(30000)
+  expect(s.leftMs).toBe(25*60000-30000)
+})
+
 it('无法读取历史时禁写，不用新一轮覆盖已有记录',()=>{
   const disk={getItem(){ throw new Error('blocked') }}
   const state=loadStudy(disk)
@@ -94,7 +112,7 @@ describe('学习番茄', () => {
     act('start',0,task);
     const state = act('start',1000,{id:'other',title:'另一项'});
     expect(state.task).toEqual({ id: 't', title: '电磁感应' });
-    expect(describeClock(state)).toMatchObject({ title: '电磁感应', time:'24:59', phase:'focus', running:true });
+    expect(describeClock(state)).toMatchObject({ title: '专注学习', time:'24:59', phase:'focus', running:true });
     expect(describeClock(state)).not.toHaveProperty('days');
   });
   it('损坏或不可用的存储可安全降级', () => {

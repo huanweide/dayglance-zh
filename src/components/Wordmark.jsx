@@ -1,4 +1,5 @@
 import React from 'react';
+import Tomato from './Tomato.jsx';
 
 /**
  * dayGLANCE text wordmark — replaces the drawn logotype SVGs.
@@ -13,9 +14,10 @@ import React from 'react';
 export default function Wordmark({ className = '', darkMode = false, dayClassName }) {
   const dayColor = dayClassName ?? (darkMode ? 'text-gray-200' : 'text-stone-600');
   return (
-    <span className={`font-brand leading-none tracking-tight whitespace-nowrap select-none ${className}`}>
+    <span className={`inline-flex items-center font-brand leading-none tracking-tight whitespace-nowrap select-none ${className}`}>
+      <Tomato className="mr-[0.15em] h-[1em] w-[1em] shrink-0"/>
       <span className={`font-medium ${dayColor}`}>day</span>
-      <span className="font-bold italic text-brand">GLANCE</span>
+      <span className="font-bold italic text-[#d74534] dark:text-[#ff9079]">GLANCE</span>
     </span>
   );
 }

@@ -13,18 +13,20 @@ export function setDayMark(store, dateStr, text) {
   if (!dateStr) return store || {};
   const next = { ...(store || {}) };
   const value = typeof text === 'string' ? text.trim() : '';
-  if (!value) {
+  const outcome=next[dateStr]?.outcome;
+  const rated=outcome==='win'||outcome==='loss';
+  if (!value && !rated) {
     delete next[dateStr];
     return next;
   }
-  next[dateStr] = { text: value, updatedAt: new Date().toISOString() };
+  next[dateStr] = { text: value, updatedAt: new Date().toISOString(), ...(rated?{outcome}:{}) };
   return next;
 }
 
 /** 这一天有没有写计划/复盘（只认非空文本）。 */
 export function hasDayMark(store, dateStr) {
   const entry = store?.[dateStr];
-  return !!(entry && typeof entry.text === 'string' && entry.text.trim());
+  return !!(entry && (entry.outcome==='win'||entry.outcome==='loss'||(typeof entry.text === 'string' && entry.text.trim())));
 }
 
 /** 读取这一天的文本，没有就是空字符串。 */
@@ -51,6 +53,7 @@ export function writeDayMarks(kind, store) {
   if (!key || typeof localStorage === 'undefined') return;
   try {
     localStorage.setItem(key, JSON.stringify(store || {}));
+    globalThis.window?.dispatchEvent?.(new CustomEvent('daymarks:change',{detail:kind}));
   } catch { /* 仅本次会话有效 */ }
 }
 

@@ -61,3 +61,6 @@
 .sa-row>button:hover svg:last-child { display:block; color:var(--sa-leaf) }
 .sa-row>small { flex-shrink:0 }
 .sa-row.sa-late>small { color:var(--sa-rose) }
+
+.learn-home .sa-panel{--sa-paper:var(--paper);--sa-ink:var(--text);--sa-muted:var(--soft);--sa-line:var(--line);--sa-leaf:var(--jade);--sa-wash:var(--touch);--sa-mist:var(--page)}
+.sa-row>small{max-width:49%;text-align:right;white-space:normal;overflow-wrap:anywhere}
