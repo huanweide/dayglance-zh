@@ -11,7 +11,7 @@ env:
 
 jobs:
   build-and-push:
-    if: github.event_name == 'workflow_dispatch' || github.repository != 'huanweide/dayglance-zh' || github.ref_name != 'v5.19.0'
+    if: github.event_name == 'workflow_dispatch' || github.repository != 'huanweide/dayglance-zh' || (github.ref_name != 'v5.19.0' && github.ref_name != 'v5.24.0')
     runs-on: ubuntu-latest
     permissions:
       contents: read

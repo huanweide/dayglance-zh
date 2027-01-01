@@ -2,17 +2,19 @@
 
 <img src="public/tomato-awake.svg" width="82" alt="小番茄">
 
-# 日历计划
+# 自律之王
 
-**从今天的计划开始专注，晚上回看完成情况和学习时间。** 月历、跨日项目和原有工作台仍可从「日历」「更多」打开。
+**番茄钟 · 自律 · 日历计划 · 时间管理 · 学习复盘**
+
+从今天的计划开始专注，晚上回看完成情况和学习时间。 月历、跨日项目和原有工作台仍可从「日历」「更多」打开。
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Release](https://img.shields.io/badge/release-5.19.0-blue.svg)](https://github.com/huanweide/dayglance-zh/releases)
+[![Release](https://img.shields.io/badge/release-5.24.0-blue.svg)](https://github.com/huanweide/dayglance-zh/releases)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Web-lightgrey.svg)](#从源码运行)
 
-[直接使用](#直接使用) · [功能特点](#功能特点) · [截图](#截图) · [从源码运行](#从源码运行) · [与上游的关系](#与上游的关系)
+[下载 Windows 版](https://github.com/huanweide/dayglance-zh/releases/download/v5.24.0/dayGLANCE.Setup.5.24.0.exe) · [更新说明](https://github.com/huanweide/dayglance-zh/releases/tag/v5.24.0) · [直接使用](#直接使用) · [功能特点](#功能特点) · [截图](#截图) · [从源码运行](#从源码运行) · [与上游的关系](#与上游的关系)
 
-![月历与当天面板](screenshots/zh/month.png)
+![今天的计划与番茄钟](screenshots/zh/v5.24.0/today.png)
 
 </div>
 
@@ -20,7 +22,7 @@
 
 ## 学习版
 
-当前源码为 5.24.0。桌面、托盘和计时器共用小番茄，支持浅色与深色。安装包以 Releases 中已发布的版本为准。
+当前版本为 5.24.0。桌面、托盘和计时器共用小番茄，支持浅色与深色。安装包以 Releases 中已发布的版本为准。
 
 1. 在「今天」录入任务，选高、中、低优先级。单击任务右边的播放键开始专注。Windows 版会弹出可拖动、暂停和收起的置顶钟。
 2. 番茄、心流和分段都可填写目标，留空默认「专注学习」。番茄默认 25 分钟，时长可改。每轮可休 5 分钟，当天第 4、8、12 轮改为 15 分钟。选择「继续学习」会保留之前的休息时间。连续四轮都不休息，合计可休 30 分钟。
@@ -70,9 +72,15 @@
 
 ### 8. Windows 桌面与自动更新
 
-内置 Electron + electron-updater：应用启动后自动检查更新，发现新版本自动下载，重启后安装。安装包与 `latest.yml` 作为 Release 资产提供。
+本仓库的 Windows 安装版联网启动后检查更新。开启自动下载后，按提示重启即可安装。安装包与更新清单沿用 dayGLANCE 文件名。
 
 ## 截图
+
+下面是 5.24.0 的日回顾和沉浸专注界面，使用示例数据。
+
+![日回顾与活动用时](screenshots/zh/v5.24.0/recap.png)
+
+![沉浸专注](screenshots/zh/v5.24.0/focus.png)
 
 | 月历 + 当天面板 | 年总览 |
 |---|---|
@@ -84,7 +92,7 @@
 
 ## 直接使用
 
-1. 在 [Releases](https://github.com/huanweide/dayglance-zh/releases) 下载 `dayGLANCE.Setup.5.19.0.exe` 和校验清单。
+1. 在 [Releases](https://github.com/huanweide/dayglance-zh/releases) 下载 `dayGLANCE.Setup.5.24.0.exe` 和校验清单。
 2. 这是未签名的 Windows x64 安装包。核对下载来源和 SHA-256 后再安装。
 3. 打开 dayGLANCE，原版日历从「更多」进入。
 

@@ -20,7 +20,7 @@ on:
 
 jobs:
   trigger-rebuild:
-    if: github.event_name == 'workflow_dispatch' || github.repository != 'huanweide/dayglance-zh' || github.ref_name != 'v5.19.0'
+    if: github.event_name == 'workflow_dispatch' || github.repository != 'huanweide/dayglance-zh' || (github.ref_name != 'v5.19.0' && github.ref_name != 'v5.24.0')
     name: Notify publisher site of new release
     runs-on: ubuntu-latest
     steps:
