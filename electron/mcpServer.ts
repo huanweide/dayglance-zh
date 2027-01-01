@@ -17,7 +17,8 @@
 
 import type http from 'node:http';
 import { McpServer } from '@modelcontextprotocol/server';
-import { startMcpListener } from '@glance-apps/mcp-host';
+import { startMcpListener, isValidLocalDate } from '@glance-apps/mcp-host';
+import { z } from 'zod';
 import { DEFAULT_MCP_PORT } from './mcpPort.js';
 import { registerReadTools, registerResources, type ReadToolDeps } from '@glance-apps/dayglance-mcp';
 import { registerWriteTools, type WriteToolDeps } from './mcpWriteTools.js';
@@ -97,6 +98,22 @@ export function startMcpServer(opts: McpServerOptions): http.Server | null {
       );
       if (opts.readDeps) {
         registerReadTools(server, opts.readDeps);
+        const deps = opts.readDeps;
+        // 计时器按设备记录。多人日历无法可靠区分记录所属成员，整个工具在此模式下不可用。
+        if (!deps.multiUserEnabled()) {
+          server.registerTool('dayglance_study_day', {
+            description: '查询本机当天专注、休息、延后时间（毫秒）、完整番茄和各项用时。专注记录不能证明计划已完成。',
+            inputSchema: z.object({ date: z.string().describe('本地日历日期 YYYY-MM-DD') }),
+            annotations: { readOnlyHint: true },
+          }, async ({ date }) => {
+            const result = isValidLocalDate(date)
+              ? await deps.bridge.request('study_day', { date })
+              : { ok: false as const, error: { code: 'validation', message: '请填写有效日期 YYYY-MM-DD' } };
+            if (!result.ok) return { isError: true, content: [{ type: 'text' as const, text: JSON.stringify({ error: result.error }) }] };
+            const data = result.data as Record<string, unknown>;
+            return { content: [{ type: 'text' as const, text: JSON.stringify(data) }], structuredContent: data };
+          });
+        }
         // Phase 4 resources share the read tools' deps: same bridge, same
         // clock/timezone, same consent tier (§5.4 — no second read path).
         registerResources(server, opts.readDeps);

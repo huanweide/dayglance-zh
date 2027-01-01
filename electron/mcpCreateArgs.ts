@@ -16,7 +16,7 @@
 // the app does not carry these combinations BY DESIGN — never that a field is
 // unsupported — so a model reports the design to the user instead of retrying
 // another way:
-//   - priority/deadline with start:      scheduled tasks never carry them
+//   - priority/deadline with start:      单次全天计划可带 1..3 级优先级
 //   - all_day with duration_minutes:     an all-day task has no meaningful
 //     duration (the UI disables the input)
 //   - all_day with a time in start:      all-day takes a bare date
@@ -56,7 +56,7 @@ export interface CreatePlan {
   notes?: string;
   projectId?: string;
   assigneeSyncId?: string;
-  /** Inbox shape only. */
+  /** 收件箱及单次全天计划。 */
   priority?: number;
   deadline?: string;
   /** Inbox duration (scheduled duration lives in `schedule`). */
@@ -105,10 +105,11 @@ export function planCreateTask(args: CreateTaskArgs, timeZone: string): CreatePl
   }
   const allDay = all_day === true;
 
-  if (scheduled && (priority !== undefined || deadline !== undefined)) {
+  const dailyPlan = allDay && repeat === undefined && (priority === 1 || priority === 2 || priority === 3);
+  if (scheduled && ((priority !== undefined && !dailyPlan) || deadline !== undefined)) {
     return reject(
-      'Scheduled dayGLANCE tasks do not carry priority or deadline by design: those fields belong to inbox ' +
-      'tasks only, and scheduling an inbox task drops them. Create the task without start to keep them.',
+      'Scheduled dayGLANCE tasks do not carry priority or deadline by design, except a one-off all_day ' +
+      'daily plan with priority 1, 2 or 3. Create without start for an inbox deadline.',
     );
   }
 
@@ -156,6 +157,7 @@ export function planCreateTask(args: CreateTaskArgs, timeZone: string): CreatePl
         `Expected strict YYYY-MM-DD, got ${JSON.stringify(start)}`,
       );
     }
+    if (dailyPlan) plan.priority = priorityValue;
     plan.schedule = { date: start as string, startTime: '00:00', allDay: true };
     return withRepeat(plan, repeat);
   }

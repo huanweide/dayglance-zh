@@ -204,6 +204,10 @@ export function toBlock(task, { timeZone } = {}) {
   // When a task was created and completed (#2135), as on inbox items. Not on
   // events or routines: they are not tasks dayGLANCE created or completes.
   if (type === 'task' || type === 'recurring_task') {
+    if (task.isAllDay) {
+      const priority = ({ high: 3, medium: 2, low: 1 })[task.priority] ?? Number(task.priority);
+      if ([1, 2, 3].includes(priority)) block.priority = priority;
+    }
     block.created_at = wireStamp(task.createdAt, timeZone);
     block.completed_at = task.completed ? wireStamp(task.completedAt, timeZone) : null;
     // And its plan history, on the same terms (planHistory.js). Not on

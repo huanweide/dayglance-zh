@@ -10,7 +10,7 @@
 // is manual, so the path resolver returns null there and the writer becomes
 // a structural no-op.
 
-import { join } from 'node:path';
+import { posix, win32 } from 'node:path';
 
 /**
  * Where the discovery file lives for this platform, or null when none must
@@ -25,6 +25,7 @@ export function discoveryFilePath(
   isMas: boolean,
 ): string | null {
   if (isMas) return null;
+  const { join } = platform === 'win32' ? win32 : posix;
   switch (platform) {
     case 'win32':
       return env['APPDATA'] ? join(env['APPDATA'], 'dayGLANCE', 'mcp.json') : null;

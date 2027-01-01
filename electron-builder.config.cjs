@@ -117,7 +117,7 @@ module.exports = {
   // (RELEASING.md).
   //
   // null for the Mac App Store build: no feed is written into that bundle.
-  publish: isMasBuild ? null : { provider: 'github', owner: 'krelltunez', repo: 'dayGLANCE' },
+  publish: isMasBuild ? null : { provider: 'github', owner: 'huanweide', repo: 'dayglance-zh' },
   mac: {
     // null → ad-hoc (dev); undefined → electron-builder auto-selects the signing
     // cert from the Keychain (Developer ID when CSC_LINK is set; the Apple

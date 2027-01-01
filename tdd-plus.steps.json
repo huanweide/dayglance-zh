@@ -1,152 +1,76 @@
 [
   {
-    "only": "1440x900",
-    "waitFor": "[data-today-plan-panel]",
-    "timeout": 15000
+    "waitFor": ".learn-home [data-daily-task-title]",
+    "timeout": 18000
   },
   {
-    "only": "1440x900",
-    "shot": "desktop-empty",
-    "check": [
-      "[data-today-plan-panel]",
-      "[data-day-review-panel]"
-    ]
+    "click": "[data-priority-option=\"high\"]"
   },
   {
-    "only": "1440x900",
-    "click": "[data-today-plan-panel] [data-priority-option='high']"
-  },
-  {
-    "only": "1440x900",
     "fill": {
-      "selector": "[data-today-plan-panel] [data-daily-task-title]",
-      "text": "复习线性代数"
+      "selector": ".learn-home [data-daily-task-title]",
+      "text": "线性代数 · 特征向量"
     }
   },
   {
-    "only": "1440x900",
-    "click": "[data-today-plan-panel] [data-daily-task-submit]"
+    "click": "[data-daily-task-submit]"
   },
   {
-    "only": "1440x900",
-    "wait": 220
+    "waitFor": ".learn-start"
   },
   {
-    "only": "1440x900",
-    "click": "[data-today-plan-panel] [data-priority-option='medium']"
+    "click": ".learn-start"
   },
   {
-    "only": "1440x900",
-    "fill": {
-      "selector": "[data-today-plan-panel] [data-daily-task-title]",
-      "text": "整理物理实验报告"
-    }
+    "wait": 1150
   },
   {
-    "only": "1440x900",
-    "click": "[data-today-plan-panel] [data-daily-task-submit]"
+    "click": ".dg-study button:has-text(\"暂停\")"
   },
   {
-    "only": "1440x900",
-    "wait": 220
-  },
-  {
-    "only": "1440x900",
-    "click": "[data-today-plan-panel] [data-priority-option='low']"
-  },
-  {
-    "only": "1440x900",
-    "fill": {
-      "selector": "[data-today-plan-panel] [data-daily-task-title]",
-      "text": "背20个英语单词"
-    }
-  },
-  {
-    "only": "1440x900",
-    "click": "[data-today-plan-panel] [data-daily-task-submit]"
-  },
-  {
-    "only": "1440x900",
-    "wait": 300
-  },
-  {
-    "only": "1440x900",
-    "shot": "desktop-three-tasks",
+    "shot": "study",
     "check": [
-      "[data-today-plan-panel]",
-      "[data-day-review-panel]",
-      "[data-planner-day='2026-12-21']"
+      ".learn-tasks",
+      ".dg-study"
     ]
   },
   {
-    "only": "1440x900",
-    "click": "[data-planner-add-task='2026-12-22']"
+    "click": ".learn-top button:has-text(\"日历\")"
   },
   {
-    "only": "1440x900",
-    "waitFor": "[data-daily-task-composer='cell']",
-    "timeout": 5000
+    "waitFor": ".learn-return"
   },
   {
-    "only": "1440x900",
-    "wait": 220
+    "click": ".learn-return"
   },
   {
-    "only": "1440x900",
-    "shot": "desktop-inline-entry",
+    "waitFor": ".dg-study button:has-text(\"继续\")"
+  },
+  {
+    "click": ".learn-check"
+  },
+  {
+    "click": ".learn-top button:has-text(\"复盘\")"
+  },
+  {
+    "waitFor": ".learn-bars"
+  },
+  {
+    "shot": "review",
     "check": [
-      "[data-daily-task-composer='cell']"
+      ".learn-bars"
     ]
   },
   {
-    "only": "475x1100",
-    "waitFor": "button:has-text('今天')",
-    "timeout": 15000
+    "click": ".learn-top button:has-text(\"提醒\")"
   },
   {
-    "only": "475x1100",
-    "click": "button:has-text('今天')"
+    "waitFor": ".sa-panel"
   },
   {
-    "only": "475x1100",
-    "waitFor": "[data-today-plan-panel]",
-    "timeout": 15000
-  },
-  {
-    "only": "475x1100",
-    "wait": 260
-  },
-  {
-    "only": "475x1100",
-    "shot": "mobile-empty",
+    "shot": "notify",
     "check": [
-      "[data-today-plan-panel]"
-    ]
-  },
-  {
-    "only": "475x1100",
-    "click": "[data-today-plan-panel] [data-priority-option='high']"
-  },
-  {
-    "only": "475x1100",
-    "fill": {
-      "selector": "[data-today-plan-panel] [data-daily-task-title]",
-      "text": "背诵英语单词"
-    }
-  },
-  {
-    "only": "475x1100",
-    "click": "[data-today-plan-panel] [data-daily-task-submit]"
-  },
-  {
-    "only": "475x1100",
-    "wait": 260
-  },
-  {
-    "only": "475x1100",
-    "shot": "mobile-one-task",
-    "check": [
-      "[data-today-plan-panel]"
+      ".sa-panel"
     ]
   }
 ]

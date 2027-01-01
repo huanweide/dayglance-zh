@@ -133,6 +133,8 @@ process.on('unhandledRejection', (reason) => {
 const DEV = !app.isPackaged;
 const VITE_DEV_SERVER_URL = process.env['VITE_DEV_SERVER_URL'] ?? 'http://localhost:5173';
 
+import { registerStudyWindow } from './studyWindow.js';
+import { installStudyAlerts } from './studyAlerts.js';
 let mainWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let isQuitting = false;
@@ -1816,6 +1818,8 @@ function registerLocalIntegrationsHandlers(): void {
 }
 
 app.whenReady().then(async () => {
+  registerStudyWindow(() => mainWindow, showMainWindow);
+  installStudyAlerts(() => mainWindow, showMainWindow);
   // A doomed second instance may still reach 'ready' before app.quit() takes
   // effect; bail before creating any windows so it never steals the port/state.
   if (!gotSingleInstanceLock) return;

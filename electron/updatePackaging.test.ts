@@ -37,7 +37,7 @@ const expand = (pattern: string, vars: Record<string, string>) =>
 
 describe('the feed the direct builds are built with', () => {
   it('is this repository’s GitHub releases', () => {
-    expect(direct().publish).toEqual({ provider: 'github', owner: 'krelltunez', repo: 'dayGLANCE' });
+    expect(direct().publish).toEqual({ provider: 'github', owner: 'huanweide', repo: 'dayglance-zh' });
   });
 
   it('ships the library that reads it: a dependency, not a dev dependency, at a fixed version', () => {

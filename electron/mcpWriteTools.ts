@@ -251,7 +251,7 @@ export function registerWriteTools(server: McpServer, deps: WriteToolDeps): void
         'Assign to one household member by their user id. Ids come from dayglance_list_users. Never guess from a name.'),
     } : {}),
     priority: z.number().int().optional().describe(
-      'Unscheduled tasks only (inbox or project): 0 none (default), 1 low, 2 medium, 3 high. Scheduled tasks do not carry priority by design.'),
+      'Inbox or unscheduled project: 0 none, 1 low, 2 medium, 3 high. One-off all_day daily plans accept 1, 2 or 3.'),
     deadline: z.string().optional().describe(
       'Unscheduled tasks only (inbox or project): local calendar date, strict YYYY-MM-DD. Scheduled tasks do not carry a deadline by design.'),
     start: z.string().optional().describe(
@@ -282,7 +282,7 @@ export function registerWriteTools(server: McpServer, deps: WriteToolDeps): void
       description:
         'Create a new dayGLANCE task. Without start: an unscheduled task, in the inbox or in a project via ' +
         'project_id (either may carry priority and deadline). With start: a scheduled task placed directly onto ' +
-        'the calendar in one call, with no separate scheduling step. With start and repeat: a repeating series, ' +
+        'the calendar in one call. For a daily checklist item use a date, all_day:true and priority:1..3. With start and repeat: a repeating series, ' +
         'returned as the series, its first occurrence and its next dates. Returns the created task or block.' +
         ID_MAY_CHANGE + ROUTINE_TIME_IS_OCCUPIED,
       inputSchema: createTaskSchema,
@@ -488,13 +488,21 @@ export function registerWriteTools(server: McpServer, deps: WriteToolDeps): void
       inputSchema: z.object({
         task_id: z.string(),
         completed: z.boolean(),
+        expected_title: z.string().min(1).optional().describe('Exact title last read. Refuse completion if the task changed.'),
+        expected_date: z.string().optional().describe('Exact scheduled date last read, YYYY-MM-DD. Refuse completion after rescheduling.'),
+        expected_deadline: z.string().optional().describe('Exact inbox deadline last read, YYYY-MM-DD. Refuse after changes.'),
         idempotency_key: IDEMPOTENCY_ARG,
       }),
     },
-    async ({ task_id, completed, idempotency_key }) =>
+    async ({ task_id, completed, expected_title, expected_date, expected_deadline, idempotency_key }) =>
       write('set_task_completion', idempotency_key, async (transitionId, capture) => {
+        if (expected_deadline !== undefined && !isValidLocalDate(expected_deadline)) return toolError('validation', 'expected_deadline must be YYYY-MM-DD');
+        if (expected_date !== undefined && !isValidLocalDate(expected_date)) return toolError('validation', 'expected_date must be YYYY-MM-DD');
         const r = await deps.bridge.request('set_completion', {
           taskId: task_id, completed, transitionId,
+          ...(expected_title !== undefined ? { expectedTitle: expected_title } : {}),
+          ...(expected_date !== undefined ? { expectedDate: expected_date } : {}),
+          ...(expected_deadline !== undefined ? { expectedDeadline: expected_deadline } : {}),
           todayStr: localDateOf(deps.now(), deps.timeZone()),
         });
         return fromRenderer(r, { timezone: deps.timeZone() }, capture);

@@ -67,6 +67,7 @@ const DAY = { blocks: [{ id: 't1', type: 'task', title: 'Write tests', start_tim
 const TREE = { goals: [{ id: 'g1', title: 'Home', status: 'active', description: '', progress_percent: 0, projects: [] }], standalone_projects: [] };
 
 const okScript: Script = {
+  study_day: () => ({ ok: true, data: { date: TODAY, focusMs: 1500000, restMs: 0, rounds: 1, deferredMs: 300000, tasks: [] } }),
   get_day: () => ({ ok: true, data: DAY }),
   get_week: () => ({ ok: true, data: { week_start_day: 0, days: [{ date: TODAY, ...DAY }] } }),
   goal_progress: () => ({ ok: true, data: TREE }),
@@ -191,11 +192,11 @@ describe('the registered surface, read over the wire', () => {
     const client = await h.connect();
     const without = (await client.listTools()).tools.map((t) => t.name).sort();
     expect(without).toEqual(documentedTools.filter((n) => n !== 'dayglance_list_users'));
-    expect(without).toHaveLength(22);
+    expect(without).toHaveLength(23);
 
     multiUser = true;
     const withUsers = (await client.listTools()).tools.map((t) => t.name).sort();
-    expect(withUsers).toEqual(documentedTools);
+    expect(withUsers).toEqual(documentedTools.filter((n) => n !== 'dayglance_study_day'));
     expect(withUsers).toHaveLength(23);
   });
 
@@ -253,6 +254,17 @@ describe('a read call travels client → listener → bridge → client', () => 
     const r = await client.callTool({ name: 'dayglance_ping', arguments: {} });
     expect(body(r)).toEqual({ ok: true, server: 'dayGLANCE MCP' });
     expect(bridge.calls).toEqual([]);
+  });
+
+  it('学习汇总只接收有效本地日期，错误日期不触达渲染进程', async () => {
+    const client = await h.connect();
+    const invalid = await client.callTool({ name: 'dayglance_study_day', arguments: { date: '2027-02-29' } });
+    expect(invalid.isError).toBe(true);
+    expect(bridge.calls).toHaveLength(0);
+    const result = await client.callTool({ name: 'dayglance_study_day', arguments: { date: TODAY } });
+    expect(result.isError).toBeFalsy();
+    expect(body(result)).toMatchObject({ date: TODAY, rounds: 1, focusMs: 1500000 });
+    expect(bridge.calls).toEqual([{ method: 'study_day', params: { date: TODAY }, timeoutMs: undefined }]);
   });
 
   it('get_today resolves the local date on the server clock and asks the renderer for get_day with the default timeout', async () => {

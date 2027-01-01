@@ -2,12 +2,11 @@
 
 # 日历计划
 
-**日历 + 计划 + 复盘，一屏看完。** 跨日长期计划是一根连续的长条，每天的计划与复盘直接写在当天面板里，写完点亮。
+**从今天的计划开始专注，晚上回看完成情况和学习时间。** 月历、跨日项目和原有工作台仍可从「日历」「更多」打开。
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-5.18.1--zh-blue.svg)](https://github.com/huanweide/dayglance-zh/releases)
+[![Version](https://img.shields.io/badge/version-5.19.0-blue.svg)](https://github.com/huanweide/dayglance-zh/releases)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Web-lightgrey.svg)](#从源码运行)
-[![Tests](https://img.shields.io/badge/tests-45%20passing-brightgreen.svg)](#从源码运行)
 
 [直接使用](#直接使用) · [功能特点](#功能特点) · [截图](#截图) · [从源码运行](#从源码运行) · [与上游的关系](#与上游的关系)
 
@@ -16,6 +15,16 @@
 </div>
 
 ---
+
+## 学习版
+
+1. 在「今天」录入任务，选高、中、低优先级。单击任务右边的播放键开始专注。Windows 版会弹出可拖动、暂停和收起的置顶钟。
+2. 专注 25 分钟得一颗番茄。每轮可休 5 分钟，当天第 4、8、12 轮改为 15 分钟。选择「继续学习」会保留之前的休息时间。连续四轮都不休息，合计可休 30 分钟。
+3. 在「复盘」选一天，看任务进度、按任务统计的学习时间和近七日趋势。专注结束不会代替本人勾选计划。
+4. 「提醒」提供 08:00 今日计划、19:00 未完成汇总和临期通知。保持桌面端运行或留在托盘，按需开启登录启动。完全退出或关机期间不能实时通知。
+5. 本机 MCP 由「设置 → 本地集成」单独授权。只读查询与写入分别启用。任务工具和专注统计见 [MCP 参考](docs/mcp-tools-reference.md)。
+
+计时与复盘使用本机数据，换电脑前请保留原用户数据目录。系统通知由 Windows 决定是否显示横幅。网页没有跨应用置顶窗口。
 
 ## 这个版本适合谁
 
@@ -71,11 +80,9 @@
 
 ## 直接使用
 
-1. 打开 [Releases](https://github.com/huanweide/dayglance-zh/releases)，下载 `dayGLANCE.Setup.5.18.1.exe`。
-2. 双击安装（当前为未签名构建，Windows 可能提示 SmartScreen，点「更多信息 → 仍要运行」）。
-3. 桌面出现「日历计划」快捷方式，双击打开。
-
-免安装版：下载 Release 中的 `win-unpacked` 压缩包，解压后运行 `dayGLANCE.exe`。
+1. 在 [Releases](https://github.com/huanweide/dayglance-zh/releases) 下载 `dayGLANCE.Setup.5.19.0.exe` 和校验清单。
+2. 这是未签名的 Windows x64 安装包。核对下载来源和 SHA-256 后再安装。
+3. 打开 dayGLANCE，原版日历从「更多」进入。
 
 ## 从源码运行
 
@@ -92,7 +99,7 @@ Windows 安装包：
 npx vite build --config vite.config.electron.js
 npx tsc -p tsconfig.electron.json
 npx tsc -p tsconfig.electron.preload.json
-npx electron-builder --config electron-builder.local.cjs --win nsis
+npx electron-builder --config electron-builder.config.cjs --win nsis --x64 --publish never --config.directories.output=C:/dg-dist
 ```
 
 输出在 `C:/dg-dist`（纯 ASCII 路径，避开 NSIS 在中文路径下的执行失败）。

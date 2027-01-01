@@ -9,6 +9,8 @@ import {
 } from '../utils/mcpNoteDescriptions.js';
 import { noteTextHash } from '@glance-apps/obsidian-format';
 import { readDefaultTaskDuration } from '../utils/defaultTaskDuration.js';
+import { readStudyDay } from '../study/timer.js';
+import { isValidDateStr } from '../utils/plannerCalendar.js';
 
 // The renderer half of the MCP IPC channel (docs/mcp-server-spec.md §10
 // Phase 2), following the useTrayPopupVisible precedent from PR #1302: this
@@ -64,6 +66,17 @@ export default function useMcpBridge(state, setters, notes) {
       const respond = (response) => window.electronAPI.mcpRespond({ id: request?.id, ...response });
       try {
         const method = request?.method;
+        if (method === 'study_day') {
+          const date = request.params?.date;
+          if (stateRef.current.multiUserEnabled || !isValidDateStr(date)) {
+            respond({ ok: false, error: { code: 'validation', message: '仅可在单人日历按有效日期查询学习记录' } });
+          } else {
+            const data = readStudyDay(date);
+            if (data.unavailable) respond({ ok:false, error:{code:'unavailable',message:'无法读取学习记录'} });
+            else respond({ ok: true, data });
+          }
+          return;
+        }
         if (method === 'goal_progress') {
           const base = handleMcpRequest(stateRef.current, request);
           if (!base.ok) { respond(base); return; }

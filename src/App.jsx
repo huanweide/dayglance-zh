@@ -252,6 +252,7 @@ import FrameNudgeCard from './components/FrameNudgeCard.jsx';
 import DeadlinePickerPopover from './components/DeadlinePickerPopover.jsx';
 import DatePicker from './components/DatePicker.jsx';
 import DesktopLayout from './components/DesktopLayout.jsx';
+import LearningHome from './learning/LearningHome.jsx';
 import GlanceSidebar from './components/GlanceSidebar.jsx';
 import TrayApp from './components/TrayApp.jsx';
 import MobileLayout from './components/MobileLayout.jsx';
@@ -7922,11 +7923,9 @@ const DayPlanner = () => {
           </p>
         </div>
       )}
-      {isMobile ? (
-        <MobileLayout />
-      ) : (
-        <DesktopLayout />
-      )}
+      <LearningHome>
+        {isMobile ? <MobileLayout /> : <DesktopLayout />}
+      </LearningHome>
 
       {showTimePicker && (
         <ClockTimePicker

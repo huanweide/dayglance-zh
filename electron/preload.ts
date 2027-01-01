@@ -5,7 +5,31 @@ import { contextBridge, ipcRenderer } from 'electron';
 // object; both halves run in the same (tray) renderer.
 const actionSentListeners: Array<(ackId: string) => void> = [];
 
+contextBridge.exposeInMainWorld('studyAlerts', {
+  openSettings: () => ipcRenderer.invoke('study-alerts:settings'),
+  status: () => ipcRenderer.invoke('study-alerts:status'),
+  send: (data: unknown) => ipcRenderer.invoke('study-alerts:send', data),
+  onOpen: (cb: () => void) => {
+    const fn = () => cb();
+    ipcRenderer.on('study-alerts:open', fn);
+    return () => { ipcRenderer.removeListener('study-alerts:open', fn); };
+  },
+  onResume: (cb: () => void) => {
+    const fn = () => cb();
+    ipcRenderer.on('study-alerts:resume', fn);
+    return () => { ipcRenderer.removeListener('study-alerts:resume', fn); };
+  },
+});
+
 contextBridge.exposeInMainWorld('electronAPI', {
+  study: {
+    publish: (state: unknown) => ipcRenderer.send('study:publish', state),
+    onAction: (cb: (action: string) => void) => {
+      const listener = (_: Electron.IpcRendererEvent, action: string) => cb(action);
+      ipcRenderer.on('study:action', listener);
+      return () => ipcRenderer.removeListener('study:action', listener);
+    },
+  },
   isElectron: true,
   platform: process.platform,
   setApplicationMenuLabels: (labels: Record<string, string>) => ipcRenderer.send('application-menu:set-labels', labels),

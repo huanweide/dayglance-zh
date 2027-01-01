@@ -347,11 +347,14 @@ export function applyCreateTask(state, {
     });
     if (conflict) return conflict;
 
+    // 单次全天计划与本地每日清单使用相同的时间字段，不占用默认的半小时时段。
+    const dailyPlan = schedule.allDay && [1, 2, 3].includes(priority);
     const task = {
       ...base,
       date: schedule.date,
-      startTime: schedule.startTime,
-      duration: minutes,
+      startTime: dailyPlan ? null : schedule.startTime,
+      duration: dailyPlan ? 0 : minutes,
+      ...(dailyPlan ? { priority } : {}),
       isAllDay: !!schedule.allDay,
     };
     return { ok: true, replayed: false, unscheduledTasks: unscheduled, tasks: [...tasks, task], task, scheduled: true };

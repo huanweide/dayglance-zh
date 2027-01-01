@@ -12,7 +12,7 @@
 // other mcpServers entries, all preserved. An unparseable file is NEVER
 // overwritten; the caller reports it and offers manual instructions.
 
-import { join, posix, win32 } from 'node:path';
+import { posix, win32 } from 'node:path';
 
 // Windows paths are built with win32.join and macOS paths with posix.join,
 // rather than the host-dependent join. These functions take the target platform
@@ -111,7 +111,8 @@ export interface BridgeEntry {
  * shipped without it once, and the button reported success anyway.
  */
 export function bridgeScriptPath(resourcesPath: string): string {
-  return join(resourcesPath, 'mcp-bridge', 'bridge.js');
+  const paths = /^(?:[A-Za-z]:[\\/]|[\\/]{2})/.test(resourcesPath) ? win32 : posix;
+  return paths.join(resourcesPath, 'mcp-bridge', 'bridge.js');
 }
 
 /**

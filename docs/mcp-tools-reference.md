@@ -229,6 +229,10 @@ and `daily_note`. For the current date prefer `dayglance_get_today`.
 |---|---|---|---|
 | `date` | string | yes | Strict `YYYY-MM-DD`, a real local calendar date. Not a timestamp. |
 
+### `dayglance_study_day`
+
+只读。传入本地日期 `date`（YYYY-MM-DD），返回当日实际专注、休息、延后休息的毫秒数，完整番茄轮数和每个任务的用时。只供单人日历访问。学习时间与是否完成相互独立。
+
 ### `dayglance_list_unscheduled_tasks`
 The inbox: tasks not yet scheduled onto a day. Paginated, with opt-in filter selection.
 **Bucket List (someday/maybe) items are never returned** — the app's unconditional inbox
@@ -451,7 +455,7 @@ With `start` **and** `repeat`, a repeating series starting on `start`'s date (se
 | `notes` | string | no | |
 | `project_id` | string | no | Attach to a project (ids from `dayglance_get_goal_progress`). The task takes the project's colour and assignees, and its **New task defaults** where the call leaves them out (below). Unknown id → `not_found`. A completed or archived project → `validation`: it takes no new tasks (reopen a completed one with `dayglance_update_project`, `status: 'active'`). |
 | `assignee_id` | string | no | **Multi-user only** (absent from the schema otherwise). Ids from `dayglance_list_users`. |
-| `priority` | integer | no | **Unscheduled only** (inbox or project). 0 none (default), 1 low, 2 medium, 3 high. |
+| `priority` | integer | no | 收件箱或未排程项目可选 0–3。单次全天清单用 `start: "YYYY-MM-DD"`、`all_day: true` 和 1 低、2 中、3 高，读回同一优先级。 |
 | `deadline` | string | no | **Unscheduled only** (inbox or project). Local `YYYY-MM-DD`. |
 | `start` | string | no | Local `"YYYY-MM-DD HH:MM"`; with `all_day`, a bare `YYYY-MM-DD`. Presence = scheduled create. |
 | `duration_minutes` | integer | no | 1–1440. Default: the project's New task default (with `project_id`), else the user's default task duration (Settings → General, 30 unless changed). Pass it only when the user names a length. Contradicts `all_day`. |
@@ -459,7 +463,7 @@ With `start` **and** `repeat`, a repeating series starting on `start`'s date (se
 | `repeat` | object | no | With `start` only: make it a repeating series. See below. |
 | `idempotency_key` | string | no | Also seeds a deterministic task id, so replays converge. |
 
-By-design `validation` rejections: priority/deadline with `start`; `all_day` + `duration_minutes`; `all_day` with a time in `start`; `repeat` without `start`.
+By-design `validation` rejections: deadline with `start`, priority with timed or repeating tasks, `all_day` + `duration_minutes`, `all_day` with a time in `start`, `repeat` without `start`.
 
 **A project's New task defaults** (set in the project's form, #2336) are copied onto a task created in
 it, as the app's own create paths copy them, and fill only what the call leaves out: the duration
@@ -584,6 +588,8 @@ Change a scheduled block's duration without moving its start.
 | `idempotency_key` | string | no | |
 
 ### `dayglance_set_task_completion`
+
+自动勾选须先查对应日期和唯一任务 ID，再传 `expected_title`、`expected_date` 以防原任务在读取后被改名或改期。完成证据来自用户或已核实的交付，不能仅凭专注时间推断。
 A **setter, not a toggle** — safe to retry, and `completed: false` is the agent's own undo.
 Works for scheduled blocks, inbox tasks, and recurring-task instances
 (`recurring-<template>-<date>` ids complete exactly one date of the series).

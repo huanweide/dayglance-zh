@@ -46,7 +46,7 @@ import {
   applyCreateGoal, applyUpdateGoal, applyCreateProject, applyUpdateProject,
   applyGoalProjectUndoOps, GOAL_PROJECT_UNDO_KINDS,
 } from './goalProjectMutations.js';
-import { toBlock, inboxItem, goalItem, projectItem, recurrenceToWire } from '@glance-apps/dayglance-mcp/model';
+import { toBlock, inboxItem, goalItem, projectItem, recurrenceToWire, buildDayBlocks } from '@glance-apps/dayglance-mcp/model';
 import { resolveRetirement } from './retiredTaskIds.js';
 import { recurringTaskInstance } from './expandRecurringTasks.js';
 import { getOccurrencesInRange } from './recurrenceEngine.js';
@@ -229,6 +229,18 @@ function dispatchWrite(state, setters, method, params) {
       const undoSource = completionUndo(state, params);
       const r = applySetCompletion(state, { ...params, nowIso });
       if (!r.ok) return r;
+      // 纯函数返回候选值，交给 React 写入前再次核对，拦住读取后改名或改期的计划。
+      if (params.expectedTitle !== undefined || params.expectedDate !== undefined || params.expectedDeadline !== undefined) {
+        const occurrence = parseRecurringInstanceId(params.taskId);
+        const task = occurrence
+          ? buildDayBlocks(state, { date: occurrence.dateStr }).blocks.find((t) => t.id === params.taskId)
+          : r.task;
+        if (!task || (params.expectedTitle !== undefined && params.expectedTitle !== task.title)
+          || (params.expectedDate !== undefined && params.expectedDate !== task.date)
+          || (params.expectedDeadline !== undefined && params.expectedDeadline !== task.deadline)) {
+          return { ok: false, error: { code: 'validation', message: '计划已变更，请重新读取后核对名称和日期。' } };
+        }
+      }
       if (!r.replayed) {
         if (r.recurringTasks) setters.setRecurringTasks(r.recurringTasks);
         if (r.tasks) setters.setTasks(r.tasks);

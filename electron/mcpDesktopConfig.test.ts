@@ -22,6 +22,11 @@ describe('claudeConfigPath', () => {
 });
 
 describe('bridgeEntry — the ELECTRON_RUN_AS_NODE shape', () => {
+  it('Windows 盘符与共享路径均保留系统分隔符', () => {
+    for (const root of ['C:\\Local Apps\\日历', '\\\\server\\apps\\dayGLANCE']) {
+      expect(bridgeEntry('dayGLANCE.exe', root).args).toEqual([root + '\\mcp-bridge\\bridge.js']);
+    }
+  });
   it('runs the app binary as node against the bundled bridge', () => {
     expect(ENTRY).toEqual({
       command: '/Applications/dayGLANCE.app/Contents/MacOS/dayGLANCE',

@@ -33,6 +33,11 @@ describe.each([false, true])('task tool schema text (multi-user %s)', (multiUser
       expect(text, `${name}.${field}`).not.toMatch(EXCLUDES_PROJECTS);
     }
     for (const field of ['priority', 'deadline']) {
+      if (field === 'priority' && name === 'dayglance_create_task') {
+        expect(tool.inputSchema.shape[field]!.description).toMatch(/Inbox or unscheduled project/);
+        expect(tool.inputSchema.shape[field]!.description).toMatch(/One-off all_day daily plans accept 1, 2 or 3/);
+        continue;
+      }
       expect(tool.inputSchema.shape[field]!.description).toMatch(/Unscheduled tasks only \(inbox or project\)/);
       expect(tool.inputSchema.shape[field]!.description).toMatch(/Scheduled tasks do not carry/);
     }
