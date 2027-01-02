@@ -164,7 +164,7 @@ export function findAppResourceDirs(dir) {
  * electron-builder writes from the `publish` option. Without it the updater
  * cannot start, and the app says nothing about it.
  */
-export function verifyAppFeedConfig(dir, expected = { provider: 'github', owner: 'huanweide', repo: 'dayglance-zh' }) {
+export function verifyAppFeedConfig(dir, expected = { provider: 'github', owner: 'huanweide', repo: 'Fanqie-Jihua' }) {
   const problems = [];
   const resourceDirs = findAppResourceDirs(dir);
   if (resourceDirs.length === 0) return [`no unpacked app under ${dir} to check for app-update.yml`];

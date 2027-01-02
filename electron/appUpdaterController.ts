@@ -253,7 +253,7 @@ export interface UpdateSnapshot extends Omit<UpdateState, 'manual'> {
   releaseUrl: string;
 }
 
-export const RELEASES_URL = 'https://github.com/krelltunez/dayGLANCE/releases';
+export const RELEASES_URL = 'https://github.com/huanweide/Fanqie-Jihua/releases';
 
 export function releaseUrlFor(version: string | null): string {
   return version ? `${RELEASES_URL}/tag/v${version}` : `${RELEASES_URL}/latest`;

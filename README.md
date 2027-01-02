@@ -2,17 +2,17 @@
 
 <img src="public/tomato-awake.svg" width="82" alt="小番茄">
 
-# 自律之王
+# 番茄计划
 
 **番茄钟 · 自律 · 日历计划 · 时间管理 · 学习复盘**
 
 从今天的计划开始专注，晚上回看完成情况和学习时间。 月历、跨日项目和原有工作台仍可从「日历」「更多」打开。
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Release](https://img.shields.io/badge/release-5.24.0-blue.svg)](https://github.com/huanweide/dayglance-zh/releases)
+[![Release](https://img.shields.io/badge/release-5.24.0-blue.svg)](https://github.com/huanweide/Fanqie-Jihua/releases)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Web-lightgrey.svg)](#从源码运行)
 
-[下载 Windows 版](https://github.com/huanweide/dayglance-zh/releases/download/v5.24.0/dayGLANCE.Setup.5.24.0.exe) · [更新说明](https://github.com/huanweide/dayglance-zh/releases/tag/v5.24.0) · [直接使用](#直接使用) · [功能特点](#功能特点) · [截图](#截图) · [从源码运行](#从源码运行) · [与上游的关系](#与上游的关系)
+[下载 Windows 版](https://github.com/huanweide/Fanqie-Jihua/releases/download/v5.24.0/dayGLANCE.Setup.5.24.0.exe) · [更新说明](https://github.com/huanweide/Fanqie-Jihua/releases/tag/v5.24.0) · [直接使用](#直接使用) · [功能特点](#功能特点) · [截图](#截图) · [从源码运行](#从源码运行) · [与上游的关系](#与上游的关系)
 
 ![今天的计划与番茄钟](screenshots/zh/v5.24.0/today.png)
 
@@ -92,7 +92,7 @@
 
 ## 直接使用
 
-1. 在 [Releases](https://github.com/huanweide/dayglance-zh/releases) 下载 `dayGLANCE.Setup.5.24.0.exe` 和校验清单。
+1. 在 [Releases](https://github.com/huanweide/Fanqie-Jihua/releases) 下载 `dayGLANCE.Setup.5.24.0.exe` 和校验清单。
 2. 这是未签名的 Windows x64 安装包。核对下载来源和 SHA-256 后再安装。
 3. 打开 dayGLANCE，原版日历从「更多」进入。
 

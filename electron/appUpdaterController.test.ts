@@ -181,6 +181,7 @@ describe('a package manager’s install (a .deb)', () => {
 
 describe('the release link', () => {
   it('is the version’s own page, or the latest release when none is known', () => {
+    expect(RELEASES_URL).toBe('https://github.com/huanweide/Fanqie-Jihua/releases');
     expect(releaseUrlFor('5.19.0')).toBe(`${RELEASES_URL}/tag/v5.19.0`);
     expect(releaseUrlFor(null)).toBe(`${RELEASES_URL}/latest`);
   });

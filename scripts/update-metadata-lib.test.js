@@ -175,7 +175,7 @@ describe('a feed file against the files beside it', () => {
 });
 
 describe('the packaged app knowing its feed', () => {
-  const appUpdate = 'owner: huanweide\nrepo: dayglance-zh\nprovider: github\nupdaterCacheDirName: dayglance-updater\n';
+  const appUpdate = 'owner: huanweide\nrepo: Fanqie-Jihua\nprovider: github\nupdaterCacheDirName: dayglance-updater\n';
   const write = (file, text) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
 
   it('finds the unpacked apps of every platform’s layout', () => {
@@ -203,15 +203,15 @@ describe('the packaged app knowing its feed', () => {
 
   it('a feed pointing at another repository', () => {
     const dir = temp();
-    write(path.join(dir, 'win-unpacked', 'resources', 'app-update.yml'), appUpdate.replace('dayglance-zh', 'somewhere-else'));
+    write(path.join(dir, 'win-unpacked', 'resources', 'app-update.yml'), appUpdate.replace('Fanqie-Jihua', 'somewhere-else'));
     expect(verifyAppFeedConfig(dir)).toHaveLength(1);
-    expect(verifyAppFeedConfig(dir)[0]).toContain('has repo somewhere-else, expected dayglance-zh');
+    expect(verifyAppFeedConfig(dir)[0]).toContain('has repo somewhere-else, expected Fanqie-Jihua');
   });
 
   it('拒绝把本仓库的客户端指回上游更新源', () => {
     const dir = temp();
     write(path.join(dir, 'win-unpacked', 'resources', 'app-update.yml'),
-      appUpdate.replace('huanweide', 'krelltunez').replace('dayglance-zh', 'dayGLANCE'));
+      appUpdate.replace('huanweide', 'krelltunez').replace('Fanqie-Jihua', 'dayGLANCE'));
     expect(verifyAppFeedConfig(dir)).toHaveLength(2);
   });
 

@@ -9,7 +9,7 @@ on:
 jobs:
   build:
     # 学习版从本地验收包发布，避免同一标签再次自动创建跨平台草稿。
-    if: github.event_name == 'workflow_dispatch' || github.repository != 'huanweide/dayglance-zh' || (github.ref_name != 'v5.19.0' && github.ref_name != 'v5.24.0')
+    if: github.event_name == 'workflow_dispatch' || github.repository_id != '1489747207' || (github.ref_name != 'v5.19.0' && github.ref_name != 'v5.24.0')
     strategy:
       # One platform's failure must not cancel the others. A macOS signing
       # break used to take the Windows and Linux builds down with it, leaving
